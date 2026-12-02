@@ -1,9 +1,14 @@
 import { AuthProvider } from '@/contexts/AuthContext';
 import { FavoritesProvider } from '@/contexts/FavoritesContext';
+import { reattachBackgroundDownloads } from '@/services/downloads';
 import { Stack } from 'expo-router';
-import React from 'react';
+import React, { useEffect } from 'react';
 
 export default function RootLayout() {
+  useEffect(() => {
+    void reattachBackgroundDownloads();
+  }, []);
+
   return (
     <AuthProvider>
       <FavoritesProvider>
