@@ -41,7 +41,7 @@ function isUsableHttpUrl(url: URL): boolean {
 // Entradas promocionais que aparecem misturadas nas playlists reais
 // (ex: "---WitFlixBr---" apontando pro loop de propaganda) — filtramos
 // pra não aparecerem como conteúdo de verdade.
-function isPromotionalEntry(title: string): boolean {
+export function isPromotionalEntry(title: string): boolean {
   const normalized = title.trim().toLowerCase();
   return /^[*\s-]*witflix(?:br)?[*\s-]*$/.test(normalized)
     || /^-+\s*witflix/.test(normalized)
@@ -160,7 +160,7 @@ export function parseJsonPlaylist(payload: unknown): PlaylistEntry[] {
     const posterUrl = record.posterUrl ?? record.poster ?? record.image;
     const synopsis = record.synopsis ?? record.description ?? record.overview;
     const publishedAt = record.publishedAt ?? record.published_at ?? record.date;
-    if (typeof title === 'string' && typeof url === 'string' && !isPromotionalEntry(title)) {
+    if (typeof title === 'string' && typeof url === 'string') {
       entries.push({
         title,
         url,

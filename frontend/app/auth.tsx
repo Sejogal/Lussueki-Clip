@@ -1,6 +1,7 @@
 import { useAuth } from '@/contexts/AuthContext';
 import { useFavorites } from '@/contexts/FavoritesContext';
 import MainBottomNav from '@/components/MainBottomNav';
+import { getFriendlyErrorMessage } from '@/utils/friendlyError';
 import { AuthUser, getProfile, getWatchHistory, HistoryItem } from '@/services/auth';
 import { Ionicons } from '@expo/vector-icons';
 import { Href, useLocalSearchParams, useRouter } from 'expo-router';
@@ -107,10 +108,11 @@ export default function AuthScreen() {
       if (redirect === '/iptv') {
         router.replace('/iptv');
       } else {
-        router.back();
+        if (router.canGoBack()) router.back();
+        else router.replace('/');
       }
     } catch (error) {
-      Alert.alert('Não foi possível entrar', error instanceof Error ? error.message : 'Tente novamente.');
+      Alert.alert('Não foi possível entrar', getFriendlyErrorMessage(error, 'Confira seus dados e tente novamente.'));
     } finally {
       setSubmitting(false);
     }

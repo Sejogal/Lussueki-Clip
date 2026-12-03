@@ -74,14 +74,13 @@ export default function DownloadFolderScreen() {
   // vai para a lista em vez de disparar o aviso "GO_BACK not handled".
   useEffect(() => {
     if (!loaded || rows.length > 0) return;
-    if (router.canGoBack()) router.back();
-    else router.replace('/downloads' as Href);
+    router.replace('/downloads' as Href);
   }, [loaded, rows.length, router]);
 
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <TouchableOpacity focusable accessibilityLabel="Voltar" style={styles.backButton} onPress={() => router.back()}>
+        <TouchableOpacity focusable accessibilityLabel="Voltar" style={styles.backButton} onPress={() => (router.canGoBack() ? router.back() : router.replace('/downloads'))}>
           <Ionicons name="arrow-back" size={21} color="#fff" />
         </TouchableOpacity>
         <View style={styles.headerText}>

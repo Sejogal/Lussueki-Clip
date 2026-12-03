@@ -3,6 +3,7 @@ import FavoriteButton from '@/components/FavoriteButton';
 import { PublicDomainCategory, searchArchiveOrg } from '@/services/archiveOrg';
 import { PlaylistEntry } from '@/utils/playlist';
 import { normalizePosterUrl } from '@/utils/tmdb';
+import { getFriendlyErrorMessage } from '@/utils/friendlyError';
 import { useRouter } from 'expo-router';
 import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useState } from 'react';
@@ -69,21 +70,21 @@ function PublicDomainRow({ category }: Props) {
   const posterHeight = Math.round(posterWidth * 1.42);
   const [items, setItems] = useState<PlaylistEntry[] | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useFocusEffect(useCallback(() => {
     let cancelled = false;
 
     (async () => {
       setLoading(true);
-      setError(false);
+      setError(null);
       try {
         const entries = await searchArchiveOrg(category.query);
         if (cancelled) return;
         setItems(entries);
       } catch (err) {
         console.error(`❌ Erro ao carregar categoria de domínio público ${category.key}:`, err);
-        if (!cancelled) setError(true);
+        if (!cancelled) setError(getFriendlyErrorMessage(err, 'Não foi possível carregar esta categoria agora.'));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -122,7 +123,8 @@ function PublicDomainRow({ category }: Props) {
     [category.key]
   );
 
-  if (!loading && (error || !items || items.length === 0)) {
+  if (!loading && error) return <Text style={styles.errorText}>{error}</Text>;
+  if (!loading && (!items || items.length === 0)) {
     return null;
   }
 
@@ -194,6 +196,7 @@ const styles = StyleSheet.create({
     width: POSTER_WIDTH,
     marginRight: 12,
   },
+  posterCardFocused: { backgroundColor: '#27272b', borderColor: '#fff', borderWidth: 2, borderRadius: 10, transform: [{ scale: 1.05 }], zIndex: 2 },
   posterWrapper: {
     position: 'relative',
   },
@@ -216,4 +219,6 @@ const styles = StyleSheet.create({
     marginTop: 6,
     lineHeight: 15,
   },
+  posterTitleLarge: { fontSize: 16, lineHeight: 21, fontWeight: '600' },
+  errorText: { color: '#a1a1a8', fontSize: 13, paddingHorizontal: 16, paddingVertical: 12 },
 });

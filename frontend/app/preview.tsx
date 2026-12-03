@@ -29,6 +29,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import type { Href } from 'expo-router';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Dimensions, FlatList, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -41,11 +42,13 @@ function paramToString(value: string | string[] | undefined): string {
 }
 
 function friendlyResolveError(err: unknown): string {
-  const message = String(err instanceof Error ? err.message : err);
+  const message = String(err instanceof Error ? err.message : err).toLowerCase();
   if (/network request failed|failed to fetch|networkerror|timeout/i.test(message)) {
     return 'Não foi possível conectar à fonte deste conteúdo. Verifique sua conexão e tente novamente.';
   }
-  return 'Não foi possível abrir este conteúdo. O link pode estar indisponível.';
+  if (/404|not found|não encontrado/.test(message)) return 'Este conteúdo não está disponível neste momento.';
+  if (/403|forbidden|recus/.test(message)) return 'A fonte recusou o acesso ao conteúdo. Tente novamente mais tarde.';
+  return 'Não foi possível abrir este conteúdo agora. Tente novamente ou escolha outro título.';
 }
 
 const EpisodeItem = React.memo(function EpisodeItem({
@@ -115,8 +118,13 @@ export default function PreviewScreen() {
   const [pendingUrls, setPendingUrls] = useState<Set<string>>(new Set());
   const pendingDownloads = useRef(new Set<string>());
   const [downloadNotice, setDownloadNotice] = useState<'started' | 'error' | null>(null);
+  const [showWatermark, setShowWatermark] = useState(true);
   const activeDownloads = useSyncExternalStore(subscribeToActiveDownloads, getActiveDownloads, getActiveDownloads);
   const activeUrls = activeDownloads.map((item) => item.url).join('\u0000');
+
+  useEffect(() => {
+    void AsyncStorage.getItem('@lk-clip/settings/watermark').then((value) => setShowWatermark(value !== 'false'));
+  }, []);
 
   useFocusEffect(useCallback(() => {
     let focused = true;
@@ -296,7 +304,8 @@ export default function PreviewScreen() {
       setCurrentList(previous);
       return;
     }
-    router.back();
+    if (router.canGoBack()) router.back();
+    else router.replace('/');
   };
 
   const normalizedSeriesPoster = normalizePosterUrl(posterUrl);
@@ -384,7 +393,7 @@ export default function PreviewScreen() {
       {downloadNotice && (
         <View style={styles.downloadNotice} accessibilityLiveRegion="polite">
           <Text style={styles.downloadNoticeText}>
-            {downloadNotice === 'error' ? 'Não foi possível baixar. Tente novamente.' : 'Download iniciado'}
+            {downloadNotice === 'error' ? 'Não foi possível iniciar o download.' : 'Download iniciado'}
           </Text>
           {downloadNotice === 'started' && (
             <TouchableOpacity
@@ -446,7 +455,7 @@ export default function PreviewScreen() {
             maxToRenderPerBatch={10}
             windowSize={7}
             removeClippedSubviews
-            ListFooterComponent={<Text style={styles.appWatermark}>Lussueki Clip</Text>}
+            ListFooterComponent={showWatermark ? <Text style={styles.appWatermark}>Lussueki Clip</Text> : undefined}
           />
         </>
       )}

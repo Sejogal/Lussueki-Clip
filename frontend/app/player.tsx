@@ -803,7 +803,8 @@ export default function PlayerScreen() {
     try {
       player.pause();
     } catch {}
-    router.back();
+    if (router.canGoBack()) router.back();
+    else router.replace('/');
   };
 
   if (!streamUrl) {
@@ -811,7 +812,7 @@ export default function PlayerScreen() {
       <View style={styles.container}>
         <View style={styles.centerContent}>
           <Text style={styles.errorText}>⚠️ URL do stream não encontrada</Text>
-          <TouchableOpacity focusable style={styles.backButton} onPress={() => router.back()}>
+          <TouchableOpacity focusable style={styles.backButton} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}>
             <Text style={styles.backText}>← Voltar</Text>
           </TouchableOpacity>
         </View>
@@ -833,7 +834,7 @@ export default function PlayerScreen() {
                 <Text style={styles.backText}>↻ Tentar novamente</Text>
               </TouchableOpacity>
             )}
-            <TouchableOpacity focusable style={styles.backButtonInline} onPress={() => router.back()}>
+            <TouchableOpacity focusable style={styles.backButtonInline} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}>
               <Text style={styles.backText}>← Voltar</Text>
             </TouchableOpacity>
           </View>

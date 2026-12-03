@@ -42,6 +42,56 @@ export type HistoryItem = WatchPayload & {
   last_watched_at: string;
 };
 
+const OFFLINE_HISTORY_PREFIX = '@lk-clip/offline-history/';
+
+function offlineHistoryKey(userId: number): string {
+  return `${OFFLINE_HISTORY_PREFIX}${userId}`;
+}
+
+export async function getOfflineHistory(userId: number): Promise<HistoryItem[]> {
+  try {
+    const raw = await AsyncStorage.getItem(offlineHistoryKey(userId));
+    const value = raw ? JSON.parse(raw) : [];
+    return Array.isArray(value) ? value : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function queueOfflineWatch(userId: number, payload: WatchPayload): Promise<void> {
+  const current = await getOfflineHistory(userId);
+  const next = current.filter((item) => item.content_key !== payload.content_key);
+  next.unshift({
+    ...payload,
+    id: -Date.now(),
+    view_count: 1,
+    last_watched_at: new Date().toISOString(),
+  } as HistoryItem);
+  await AsyncStorage.setItem(offlineHistoryKey(userId), JSON.stringify(next.slice(0, 100)));
+}
+
+export async function clearOfflineWatch(userId: number, contentKey: string): Promise<void> {
+  const current = await getOfflineHistory(userId);
+  await AsyncStorage.setItem(offlineHistoryKey(userId), JSON.stringify(current.filter((item) => item.content_key !== contentKey)));
+}
+
+export async function clearOfflineHistory(userId: number): Promise<void> {
+  await AsyncStorage.removeItem(offlineHistoryKey(userId));
+}
+
+export async function flushOfflineWatches(accessToken: string, userId: number): Promise<void> {
+  const queued = await getOfflineHistory(userId);
+  for (const item of [...queued].reverse()) {
+    const { id: _id, view_count: _views, last_watched_at: _date, ...payload } = item;
+    try {
+      await registerWatch(accessToken, payload);
+      await clearOfflineWatch(userId, item.content_key);
+    } catch {
+      break;
+    }
+  }
+}
+
 export type FavoriteResponse = {
   content_key: string;
   title: string;

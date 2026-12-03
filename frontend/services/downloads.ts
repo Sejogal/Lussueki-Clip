@@ -122,6 +122,30 @@ async function readDownloads(): Promise<DownloadedMedia[]> {
   }
 }
 
+async function findCachedArtwork(url: string, title: string, seriesTitle: string): Promise<{ posterUrl?: string; seriesPosterUrl?: string }> {
+  try {
+    const keys = (await AsyncStorage.getAllKeys()).filter((key) => key.startsWith('@lk-clip/cache/'));
+    const values = await AsyncStorage.multiGet(keys);
+    for (const [, raw] of values) {
+      if (!raw) continue;
+      const record = JSON.parse(raw) as { value?: unknown };
+      const entries = Array.isArray(record.value) ? record.value : [];
+      const match = entries.find((entry) =>
+        entry && typeof entry === 'object' &&
+        ((entry as { url?: unknown }).url === url ||
+          (entry as { title?: unknown }).title === title ||
+          (entry as { title?: unknown }).title === seriesTitle),
+      ) as { posterUrl?: unknown } | undefined;
+      if (match && typeof match.posterUrl === 'string' && match.posterUrl) {
+        return { posterUrl: match.posterUrl, seriesPosterUrl: match.posterUrl };
+      }
+    }
+  } catch {
+    // A capa é complementar. Um cache inválido não impede a lista de downloads.
+  }
+  return {};
+}
+
 // ── Leitura de um download já concluído ────────────────────────────────
 export async function getDownloadedMedia(url: string): Promise<DownloadedMedia | null> {
   const item = (await readDownloads()).find((d) => d.url === url);
@@ -347,7 +371,18 @@ export async function listDownloads(): Promise<DownloadedMedia[]> {
   for (const entry of entries) {
     try {
       const file = await FileSystem.getInfoAsync(entry.uri);
-      if (file.exists) available.push(entry);
+      if (file.exists) {
+        if (!entry.posterUrl && !entry.seriesPosterUrl) {
+          const artwork = await findCachedArtwork(entry.url, entry.title, entry.seriesTitle);
+          if (artwork.posterUrl) {
+            const enriched = { ...entry, ...artwork };
+            available.push(enriched);
+            void saveDownloadedMedia(enriched);
+            continue;
+          }
+        }
+        available.push(entry);
+      }
     } catch {
       // Ficheiro removido pelo sistema — ignora.
     }

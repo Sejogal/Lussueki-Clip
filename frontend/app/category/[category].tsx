@@ -123,7 +123,7 @@ export default function CategoryDetailScreen() {
           accessibilityRole="button"
           accessibilityLabel="Voltar"
           style={styles.backButton}
-          onPress={() => router.back()}
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
         >
           <Ionicons name="arrow-back" size={21} color="#fff" />
         </TouchableOpacity>

@@ -1,6 +1,5 @@
 import DownloadEpisodeCard, { DownloadArtwork } from '@/components/DownloadEpisodeCard';
 import type { DownloadEpisode } from '@/components/DownloadEpisodeCard';
-import AppBrand from '@/components/AppBrand';
 import MainBottomNav from '@/components/MainBottomNav';
 import {
   getActiveDownloads,
@@ -61,7 +60,7 @@ export default function DownloadsScreen() {
       if (group.length > 1) {
         const latestSavedAt = Math.max(
           0,
-          ...group.map((leaf) => (leaf.kind === 'saved' ? leaf.item.savedAt : Date.now())),
+          ...group.map((leaf) => (leaf.kind === 'saved' ? leaf.item.savedAt : 0)),
         );
         result.push({
           kind: 'folder',
@@ -79,8 +78,8 @@ export default function DownloadsScreen() {
       const aActive = a.kind === 'active' || (a.kind === 'folder' && a.items.some((i) => i.kind === 'active'));
       const bActive = b.kind === 'active' || (b.kind === 'folder' && b.items.some((i) => i.kind === 'active'));
       if (aActive !== bActive) return aActive ? -1 : 1;
-      const aTime = a.kind === 'folder' ? a.latestSavedAt : a.kind === 'saved' ? a.item.savedAt : Date.now();
-      const bTime = b.kind === 'folder' ? b.latestSavedAt : b.kind === 'saved' ? b.item.savedAt : Date.now();
+      const aTime = a.kind === 'folder' ? a.latestSavedAt : a.kind === 'saved' ? a.item.savedAt : 0;
+      const bTime = b.kind === 'folder' ? b.latestSavedAt : b.kind === 'saved' ? b.item.savedAt : 0;
       return bTime - aTime;
     });
   }, [activeItems, items]);
@@ -133,7 +132,7 @@ export default function DownloadsScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <TouchableOpacity focusable accessibilityLabel="Voltar" style={styles.backButton} onPress={() => router.back()}>
+        <TouchableOpacity focusable accessibilityLabel="Voltar" style={styles.backButton} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}>
           <Ionicons name="arrow-back" size={21} color="#fff" />
         </TouchableOpacity>
         <View style={styles.headerText}>

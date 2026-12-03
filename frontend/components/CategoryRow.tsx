@@ -5,6 +5,7 @@ import { CategoryConfig, CategoryKey } from '@/config/index';
 import { fetchCategoryContent } from '@/services/api';
 import { PlaylistEntry } from '@/utils/playlist';
 import { normalizePosterUrl } from '@/utils/tmdb';
+import { getFriendlyErrorMessage } from '@/utils/friendlyError';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useState } from 'react';
@@ -93,21 +94,22 @@ function CategoryRow({ categoryKey, config }: Props) {
   const posterHeight = Math.round(posterWidth * 1.42);
   const [items, setItems] = useState<PlaylistEntry[] | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useFocusEffect(useCallback(() => {
     let cancelled = false;
 
     (async () => {
       setLoading(true);
-      setError(false);
+      setError(null);
       try {
         const entries = await fetchCategoryContent(categoryKey);
         if (cancelled) return;
-        setItems(entries);
+        // A ordem muda uma vez por dia e permanece estável durante o dia.
+        setItems(shuffleEntries(entries, categoryKey));
       } catch (err) {
         console.error(`❌ Erro ao carregar categoria ${categoryKey}:`, err);
-        if (!cancelled) setError(true);
+        if (!cancelled) setError(getFriendlyErrorMessage(err, 'Não foi possível carregar esta categoria agora.'));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -149,7 +151,8 @@ function CategoryRow({ categoryKey, config }: Props) {
 
   // Categoria sem conteúdo (ou com erro): não polui a Home com uma
   // fileira vazia — simplesmente não renderiza nada.
-  if (!loading && (error || !items || items.length === 0)) {
+  if (!loading && error) return <Text style={styles.errorText}>{error}</Text>;
+  if (!loading && (!items || items.length === 0)) {
     return null;
   }
 
@@ -196,6 +199,28 @@ function CategoryRow({ categoryKey, config }: Props) {
       )}
     </View>
   );
+}
+
+function shuffleEntries(entries: PlaylistEntry[], categoryKey: string): PlaylistEntry[] {
+  const shuffled = [...entries];
+  const now = new Date();
+  const day = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
+  let seed = hash(`${categoryKey}:${day}`);
+  for (let index = shuffled.length - 1; index > 0; index -= 1) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const swapIndex = seed % (index + 1);
+    [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
+  }
+  return shuffled;
+}
+
+function hash(value: string): number {
+  let result = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    result ^= value.charCodeAt(index);
+    result = Math.imul(result, 16777619);
+  }
+  return result >>> 0;
 }
 
 export default React.memo(CategoryRow);
@@ -302,6 +327,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   posterTitleLarge: { fontSize: 15, lineHeight: 19 },
+  errorText: { color: '#a1a1a8', fontSize: 13, paddingHorizontal: 16, paddingVertical: 12 },
   posterTitle: {
     color: '#fff',
     fontSize: 12,
