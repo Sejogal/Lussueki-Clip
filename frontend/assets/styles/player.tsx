@@ -139,7 +139,6 @@ const styles = StyleSheet.create({
   contentCoverText: { position: 'absolute', left: 18, right: 18, bottom: 18, gap: 5 },
   contentCoverEyebrow: { color: '#ff777d', fontSize: 10, fontWeight: '800', letterSpacing: 1.2 },
   contentCoverTitle: { color: '#fff', fontSize: 22, lineHeight: 27, fontWeight: '800' },
-  downloadButtonContent: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   episodeItem: {
     flexDirection: 'row',
     alignItems: 'center',

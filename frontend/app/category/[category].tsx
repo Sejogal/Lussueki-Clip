@@ -128,7 +128,6 @@ export default function CategoryDetailScreen() {
           <Ionicons name="arrow-back" size={21} color="#fff" />
         </TouchableOpacity>
         <View style={styles.headerText}>
-          <AppBrand />
           <Text style={[styles.title, largeScreen && styles.titleLarge]}>{config ? `${config.icon}  ${config.label}` : 'Categoria'}</Text>
           <Text style={styles.subtitle}>{items.length} títulos disponíveis</Text>
         </View>

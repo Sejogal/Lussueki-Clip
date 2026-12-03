@@ -1,11 +1,12 @@
 // components/CategoryRow.tsx
 import FavoriteButton from '@/components/FavoriteButton';
+import PressableScale from '@/components/PressableScale';
 import { CategoryConfig, CategoryKey } from '@/config/index';
 import { fetchCategoryContent } from '@/services/api';
 import { PlaylistEntry } from '@/utils/playlist';
 import { normalizePosterUrl } from '@/utils/tmdb';
-import { useRouter } from 'expo-router';
-import { useFocusEffect } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useState } from 'react';
 import {
     ActivityIndicator,
@@ -40,12 +41,15 @@ type PosterItemProps = {
   posterWidth: number;
   posterHeight: number;
   largeScreen: boolean;
+  // Posição na fileira (0-based). Só os 3 primeiros ganham o número de
+  // destaque estilo "chart" — é só posição no array, não popularidade real.
+  rank: number;
 };
 
-const PosterItem = React.memo(function PosterItem({ item, categoryKey, icon, onPress, posterWidth, posterHeight, largeScreen }: PosterItemProps) {
+const PosterItem = React.memo(function PosterItem({ item, categoryKey, icon, onPress, posterWidth, posterHeight, largeScreen, rank }: PosterItemProps) {
   const [focused, setFocused] = useState(false);
   return (
-    <TouchableOpacity focusable activeOpacity={0.75} style={[styles.posterCard, { width: posterWidth }, focused && styles.posterCardFocused]} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onPress={() => onPress(item)}>
+    <PressableScale focusable style={[styles.posterCard, { width: posterWidth }, focused && styles.posterCardFocused]} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onPress={() => onPress(item)}>
       <View style={styles.posterWrapper}>
         {item.posterUrl ? (
           <Image source={{ uri: normalizePosterUrl(item.posterUrl) }} style={[styles.poster, { width: posterWidth, height: posterHeight }]} resizeMode="cover" />
@@ -54,15 +58,30 @@ const PosterItem = React.memo(function PosterItem({ item, categoryKey, icon, onP
             <Text style={styles.posterFallbackIcon}>{icon}</Text>
           </View>
         )}
+        {/* Título sobreposto no fundo do pôster, sobre um gradiente que só
+            escurece a parte de baixo da imagem (mesmo recurso do HeroBanner). */}
+        <LinearGradient
+          pointerEvents="none"
+          colors={['transparent', 'rgba(0,0,0,0.85)']}
+          start={{ x: 0, y: 0.4 }}
+          end={{ x: 0, y: 1 }}
+          style={[styles.posterOverlay, { width: posterWidth }]}
+        >
+          <Text style={[styles.posterTitle, largeScreen && styles.posterTitleLarge]} numberOfLines={2}>
+            {item.title}
+          </Text>
+        </LinearGradient>
+        {rank < 3 && (
+          <View pointerEvents="none" style={styles.rankBadge}>
+            <Text style={styles.rankBadgeText}>{rank + 1}</Text>
+          </View>
+        )}
         <FavoriteButton
           item={{ title: item.title, url: item.url, posterUrl: item.posterUrl, categoryKey }}
           variant="overlay"
         />
       </View>
-      <Text style={[styles.posterTitle, largeScreen && styles.posterTitleLarge]} numberOfLines={2}>
-        {item.title}
-      </Text>
-    </TouchableOpacity>
+    </PressableScale>
   );
 });
 
@@ -117,8 +136,8 @@ function CategoryRow({ categoryKey, config }: Props) {
   );
 
   const renderItem = useCallback(
-    ({ item }: { item: PlaylistEntry }) => (
-      <PosterItem item={item} categoryKey={categoryKey} icon={config.icon} onPress={handlePress} posterWidth={posterWidth} posterHeight={posterHeight} largeScreen={largeScreen} />
+    ({ item, index }: { item: PlaylistEntry; index: number }) => (
+      <PosterItem item={item} categoryKey={categoryKey} icon={config.icon} onPress={handlePress} posterWidth={posterWidth} posterHeight={posterHeight} largeScreen={largeScreen} rank={index} />
     ),
     [categoryKey, config.icon, handlePress, posterWidth, posterHeight, largeScreen]
   );
@@ -242,8 +261,26 @@ const styles = StyleSheet.create({
   poster: {
     width: POSTER_WIDTH,
     height: POSTER_HEIGHT,
-    borderRadius: 8,
+    borderRadius: 10,
     backgroundColor: '#1c1c1e',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.35,
+    shadowRadius: 6,
+    elevation: 4,
+  },
+  rankBadge: {
+    position: 'absolute',
+    left: -4,
+    top: -10,
+  },
+  rankBadgeText: {
+    color: 'rgba(255,255,255,0.92)',
+    fontSize: 36,
+    fontWeight: '900',
+    textShadowColor: 'rgba(0,0,0,0.85)',
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 6,
   },
   posterFallback: {
     justifyContent: 'center',
@@ -252,11 +289,26 @@ const styles = StyleSheet.create({
   posterFallbackIcon: {
     fontSize: 32,
   },
-  posterTitleLarge: { fontSize: 16, lineHeight: 21, fontWeight: '600' },
+  posterOverlay: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderBottomLeftRadius: 10,
+    borderBottomRightRadius: 10,
+    paddingHorizontal: 8,
+    paddingBottom: 8,
+    paddingTop: 20,
+    justifyContent: 'flex-end',
+  },
+  posterTitleLarge: { fontSize: 15, lineHeight: 19 },
   posterTitle: {
-    color: '#d1d1d6',
+    color: '#fff',
     fontSize: 12,
-    marginTop: 6,
+    fontWeight: '700',
     lineHeight: 15,
+    textShadowColor: 'rgba(0,0,0,0.6)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
   },
 });

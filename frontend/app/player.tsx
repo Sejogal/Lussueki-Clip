@@ -3,8 +3,7 @@ import FavoriteButton from '@/components/FavoriteButton';
 import { useAuth } from '@/contexts/AuthContext';
 import { ARCHIVE_ITEM_PREFIX, getArchiveOrgPlayableUrl } from '@/services/archiveOrg';
 import { markContentAsFailed } from '@/services/deviceCache';
-import { downloadMedia, getDownloadedMedia } from '@/services/downloads';
-import type { DownloadProgress } from '@/services/downloads';
+import { getDownloadedMedia } from '@/services/downloads';
 import { fetchPlaylistEntries, isDirectMediaUrl, PlaylistEntry } from '@/utils/playlist';
 import { normalizePosterUrl } from '@/utils/tmdb';
 import { Ionicons } from '@expo/vector-icons';
@@ -82,11 +81,6 @@ const RETRYABLE_NETWORK_PATTERNS = [
 // erro pro usuário. A ideia é que instabilidades passageiras de rede/CDN se
 // resolvam sozinhas sem o usuário nem perceber que algo falhou.
 const RETRY_DELAYS_MS = [2000, 3000, 5000, 8000, 12000, 15000, 15000]; // soma ≈ 60s
-
-function formatDownloadBytes(bytes: number): string {
-  if (bytes < 1024 * 1024) return Math.max(1, Math.round(bytes / 1024)) + ' KB';
-  return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
-}
 
 function getHttpCodeFromError(message: string): string | null {
   const match = message.match(/response code:\s*(\d{3})/i);
@@ -219,8 +213,6 @@ export default function PlayerScreen() {
   );
   const [listStack, setListStack] = useState<ListLevel[]>([]);
   const [selectedEpisode, setSelectedEpisode] = useState<Episode | null>(null);
-  const [downloadState, setDownloadState] = useState<'idle' | 'downloading' | 'downloaded' | 'error'>('idle');
-  const [downloadProgress, setDownloadProgress] = useState<DownloadProgress | null>(null);
 
   // O ecrã do player serve dois estados bem diferentes: escolher
   // temporada/episódio (lista vertical, pensada para retrato) e ver o
@@ -746,30 +738,6 @@ export default function PlayerScreen() {
     attemptPlayback(selectedEpisode);
   };
 
-  const handleDownload = useCallback(async () => {
-    if (!selectedEpisode || isLive) return;
-    setDownloadState('downloading');
-    setDownloadProgress({ writtenBytes: 0, totalBytes: null });
-    try {
-      await downloadMedia(selectedEpisode.url, selectedEpisode.title, setDownloadProgress);
-      setDownloadState('downloaded');
-    } catch (downloadError) {
-      console.warn('Não foi possível baixar o conteúdo:', downloadError);
-      setDownloadState('error');
-    }
-  }, [isLive, selectedEpisode]);
-
-  useEffect(() => {
-    let cancelled = false;
-    setDownloadState('idle');
-    setDownloadProgress(null);
-    if (!selectedEpisode || selectedEpisode.url.startsWith('file://') || isLive) return;
-    void getDownloadedMedia(selectedEpisode.url).then((download) => {
-      if (!cancelled && download) setDownloadState('downloaded');
-    });
-    return () => { cancelled = true; };
-  }, [isLive, selectedEpisode]);
-
   const handleResolutionRetry = () => {
     const failedResolution = failedResolutionRef.current;
     if (!failedResolution) return;
@@ -980,38 +948,6 @@ export default function PlayerScreen() {
         </View>
       )}
       <View style={styles.topRightStack}>
-        {selectedEpisode && !selectedEpisode.url.startsWith('file://') && !isLive && (
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel={
-              downloadState === 'downloading'
-                ? 'Download em andamento'
-                : downloadState === 'downloaded'
-                  ? 'Conteúdo baixado'
-                  : downloadState === 'error'
-                    ? 'Tentar download novamente'
-                    : 'Baixar conteúdo'
-            }
-            style={styles.episodesButton}
-            disabled={downloadState === 'downloading' || downloadState === 'downloaded'}
-            onPress={() => void handleDownload()}
-          >
-            <View style={styles.downloadButtonContent}>
-              <Ionicons
-                name={downloadState === 'downloaded' ? 'checkmark-circle-outline' : downloadState === 'error' ? 'refresh-outline' : 'download-outline'}
-                size={19}
-                color="#fff"
-              />
-              {downloadState === 'downloading' && (
-                <Text style={styles.backText}>
-                  {downloadProgress?.totalBytes
-                    ? Math.floor((downloadProgress.writtenBytes / downloadProgress.totalBytes) * 100) + '%'
-                    : formatDownloadBytes(downloadProgress?.writtenBytes ?? 0)}
-                </Text>
-              )}
-            </View>
-          </TouchableOpacity>
-        )}
         {streamUrl && (
           <FavoriteButton
             item={{

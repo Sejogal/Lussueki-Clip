@@ -1,4 +1,5 @@
 // app/index.tsx
+import CategoryChipsBar from '@/components/CategoryChipsBar';
 import CategoryRow from '@/components/CategoryRow';
 import CloudflareRow from '@/components/CloudflareRow';
 import ContinueWatchingRow from '@/components/ContinueWatchingRow';
@@ -270,6 +271,8 @@ export default function HomeScreen() {
           </TouchableOpacity>
         )}
       </View>
+
+      {!isSearchMode && <CategoryChipsBar />}
 
       {isSearchMode ? (
         // ── Modo busca: lista plana de resultados de todas as categorias ──

@@ -39,7 +39,7 @@ export default function Favoritos() {
             )}
 
             <View style={styles.bottomComponent}>
-                <MainBottomNav active="favoritos" />
+                <MainBottomNav active="account" />
             </View>
         </View>
     )

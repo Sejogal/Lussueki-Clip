@@ -31,18 +31,45 @@ setConfig({
 });
 
 const DOWNLOADS_KEY = '@lk-clip/downloads';
-const DOWNLOAD_DIRECTORY = `${directories.documents}/downloads/`;
 
-export type DownloadedMedia = { url: string; title: string; uri: string; savedAt: number };
+export type DownloadedMedia = {
+  url: string;
+  title: string;
+  uri: string;
+  savedAt: number;
+  // Título da obra (série/filme), usado para agrupar episódios do mesmo
+  // título numa 'pasta' no ecrã de Transferências. Downloads antigos (sem
+  // este campo) usam o próprio `title` do episódio como fallback — ver
+  // readDownloads().
+  seriesTitle: string;
+  categoryKey?: string;
+  posterUrl?: string;
+  seriesPosterUrl?: string;
+};
 export type DownloadProgress = { writtenBytes: number; totalBytes: number | null };
 export type ActiveDownload = {
   url: string;
   title: string;
+  seriesTitle: string;
+  categoryKey?: string;
+  posterUrl?: string;
+  seriesPosterUrl?: string;
   progress: DownloadProgress;
+};
+export type DownloadMediaOptions = {
+  seriesTitle?: string;
+  categoryKey?: string;
+  posterUrl?: string;
+  seriesPosterUrl?: string;
+  onStarted?: () => void;
 };
 
 // ── Mutex simples para serializar escritas no AsyncStorage ─────────────
 // Evita que dois downloads/remoções simultâneos se sobreponham no índice.
+export class DownloadCancelledError extends Error {}
+
+type DownloadDetails = Omit<ActiveDownload, 'progress'>;
+
 let writeQueue: Promise<unknown> = Promise.resolve();
 function withWriteLock<T>(fn: () => Promise<T>): Promise<T> {
   const result = writeQueue.then(fn, fn);
@@ -51,6 +78,11 @@ function withWriteLock<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────
+// O downloader pode retornar caminhos absolutos. O Expo FileSystem e o player usam URIs.
+function toFileUri(path: string): string {
+  return path.startsWith('/') ? `file://${path}` : path;
+}
+
 function hashUrl(url: string): string {
   let hash = 2166136261;
   for (let index = 0; index < url.length; index += 1) {
@@ -64,16 +96,27 @@ async function readDownloads(): Promise<DownloadedMedia[]> {
   try {
     const raw = await AsyncStorage.getItem(DOWNLOADS_KEY);
     const entries: unknown = raw ? JSON.parse(raw) : [];
-    return Array.isArray(entries)
-      ? entries.filter(
-          (entry): entry is DownloadedMedia =>
-            entry != null &&
-            typeof entry.url === 'string' &&
-            typeof entry.uri === 'string' &&
-            typeof entry.title === 'string' &&
-            typeof entry.savedAt === 'number',
-        )
-      : [];
+    if (!Array.isArray(entries)) return [];
+    return entries
+      .filter(
+        (entry): entry is DownloadedMedia & { seriesTitle?: unknown; categoryKey?: unknown } =>
+          entry != null &&
+          typeof entry.url === 'string' &&
+          typeof entry.uri === 'string' &&
+          typeof entry.title === 'string' &&
+          typeof entry.savedAt === 'number',
+      )
+      // Downloads gravados antes do agrupamento por título existir não têm
+      // `seriesTitle` — tratamos como item avulso (título do episódio vira o
+      // próprio título do 'grupo', que terá sempre tamanho 1).
+      .map((entry) => ({
+        ...entry,
+        uri: toFileUri(entry.uri),
+        seriesTitle: typeof entry.seriesTitle === 'string' && entry.seriesTitle ? entry.seriesTitle : entry.title,
+        categoryKey: typeof entry.categoryKey === 'string' ? entry.categoryKey : undefined,
+        posterUrl: typeof entry.posterUrl === 'string' ? entry.posterUrl : undefined,
+        seriesPosterUrl: typeof entry.seriesPosterUrl === 'string' ? entry.seriesPosterUrl : undefined,
+      }));
   } catch {
     return [];
   }
@@ -93,6 +136,7 @@ export async function getDownloadedMedia(url: string): Promise<DownloadedMedia |
 
 // ── Mapa de downloads em andamento para evitar duplicação ──────────────
 const activeDownloads = new Map<string, Promise<DownloadedMedia>>();
+const cancelActions = new Map<string, () => Promise<void>>();
 const activeDownloadsByUrl = new Map<string, ActiveDownload>();
 const activeDownloadListeners = new Set<() => void>();
 const attachedTaskIds = new Set<string>();
@@ -103,9 +147,17 @@ function notifyActiveDownloadListeners(): void {
   activeDownloadListeners.forEach((listener) => listener());
 }
 
-function updateActiveDownload(url: string, title: string, progress: DownloadProgress): void {
-  activeDownloadsByUrl.set(url, { url, title, progress });
+function updateActiveDownload(details: DownloadDetails, progress: DownloadProgress): void {
+  activeDownloadsByUrl.set(details.url, { ...details, progress });
   notifyActiveDownloadListeners();
+}
+
+export async function cancelDownload(url: string): Promise<void> {
+  const cancel = cancelActions.get(url);
+  if (!cancel) return;
+  const download = activeDownloads.get(url);
+  await cancel();
+  await download?.catch(() => {});
 }
 
 function clearActiveDownload(url: string): void {
@@ -133,22 +185,42 @@ export async function downloadMedia(
   url: string,
   title: string,
   onProgress?: (progress: DownloadProgress) => void,
+  options?: DownloadMediaOptions,
 ): Promise<DownloadedMedia> {
   // Se já existe um download em andamento para esta URL, reutiliza a promessa.
   const existing = activeDownloads.get(url);
   if (existing) return existing;
 
+  return registerDownload(url, startDownload(url, title, onProgress, options));
+}
+
+async function startDownload(
+  url: string,
+  title: string,
+  onProgress?: (progress: DownloadProgress) => void,
+  options?: DownloadMediaOptions,
+): Promise<DownloadedMedia> {
   if (!directories.documents) {
     throw new Error('Armazenamento local indisponível neste dispositivo.');
   }
 
+  const details: DownloadDetails = {
+    url,
+    title,
+    seriesTitle: options?.seriesTitle || title,
+    categoryKey: options?.categoryKey,
+    posterUrl: options?.posterUrl,
+    seriesPosterUrl: options?.seriesPosterUrl,
+  };
+
   // Extensão inferida da URL (fallback .mp4)
   const extension =
     url.split('?')[0].match(/\.(mp4|mkv|mov|webm|mp3|m4v|ts|aac)$/i)?.[0].toLowerCase() ?? '.mp4';
-  await FileSystem.makeDirectoryAsync(DOWNLOAD_DIRECTORY, { intermediates: true });
+  const downloadDirectory = `${toFileUri(directories.documents).replace(/\/+$/, '')}/downloads/`;
+  await FileSystem.makeDirectoryAsync(downloadDirectory, { intermediates: true });
 
   const downloadId = hashUrl(url);
-  const destinationUri = `${DOWNLOAD_DIRECTORY}${downloadId}${extension}`;
+  const destinationUri = `${downloadDirectory}${downloadId}${extension}`;
 
   // Remove ficheiro residual de uma tentativa anterior (retry determinístico).
   try {
@@ -157,77 +229,99 @@ export async function downloadMedia(
     // Ignora se não existir.
   }
 
-  const promise = new Promise<DownloadedMedia>((resolve, reject) => {
-    const task: DownloadTask = createDownloadTask({
-      id: downloadId,
-      url,
-      destination: destinationUri,
-      metadata: { url, title },
-    });
-
-    task
-      .begin(() => {
-        updateActiveDownload(url, title, { writtenBytes: 0, totalBytes: null });
-      })
-      .progress(({ bytesDownloaded, bytesTotal }) => {
-        const progress = {
-          writtenBytes: bytesDownloaded,
-          totalBytes: bytesTotal > 0 ? bytesTotal : null,
-        };
-        updateActiveDownload(url, title, progress);
-        onProgress?.(progress);
-      })
-      .done(({ location }) => {
-        void (async () => {
-          try {
-            const downloaded: DownloadedMedia = {
-              url,
-              title,
-              uri: location,
-              savedAt: Date.now(),
-            };
-            await saveDownloadedMedia(downloaded);
-            resolve(downloaded);
-          } catch (error) {
-            reject(error);
-          } finally {
-            completeHandler(downloadId);
-            attachedTaskIds.delete(downloadId);
-            activeDownloads.delete(url);
-            clearActiveDownload(url);
-          }
-        })();
-      })
-      .error(({ error, errorCode }) => {
-        // Limpa o ficheiro parcial para não deixar lixo no disco.
-        void FileSystem.deleteAsync(destinationUri, { idempotent: true }).catch(() => {});
-        completeHandler(downloadId);
-        attachedTaskIds.delete(downloadId);
-        activeDownloads.delete(url);
-        clearActiveDownload(url);
-        reject(new Error(`Download falhou (${errorCode}): ${error}`));
-      });
-
-    updateActiveDownload(url, title, {
-      writtenBytes: task.bytesDownloaded,
-      totalBytes: task.bytesTotal > 0 ? task.bytesTotal : null,
-    });
-
-    // Inicia a transferência gerida pelo SO.
-    void Promise.resolve()
-      .then(() => task.start())
-      .catch((startError: unknown) => {
-        activeDownloads.delete(url);
-        clearActiveDownload(url);
-        reject(startError);
-      });
+  const task = createDownloadTask({
+    id: downloadId,
+    url,
+    destination: destinationUri,
+    metadata: { ...details, destinationUri },
   });
+  return trackDownload(task, details, destinationUri, { onProgress, onStarted: options?.onStarted });
+}
 
+function registerDownload(url: string, download: Promise<DownloadedMedia>): Promise<DownloadedMedia> {
+  const promise = download.finally(() => {
+    activeDownloads.delete(url);
+    cancelActions.delete(url);
+    clearActiveDownload(url);
+  });
   activeDownloads.set(url, promise);
   return promise;
 }
 
-// ── Remover download concluído ─────────────────────────────────────────
+function trackDownload(
+  task: DownloadTask,
+  details: DownloadDetails,
+  destinationUri: string | undefined,
+  start?: { onProgress?: (progress: DownloadProgress) => void; onStarted?: () => void },
+): Promise<DownloadedMedia> {
+  attachedTaskIds.add(task.id);
+  const promise = new Promise<DownloadedMedia>((resolve, reject) => {
+    let finished = false;
+    let cancellation: Promise<void> | undefined;
+    const fail = async (error: unknown) => {
+      if (finished) return;
+      finished = true;
+      if (destinationUri) {
+        await FileSystem.deleteAsync(destinationUri, { idempotent: true }).catch(() => {});
+      }
+      reject(error);
+    };
+
+    cancelActions.set(details.url, () => {
+      if (finished) return Promise.resolve();
+      cancellation ??= Promise.resolve()
+        .then(async () => {
+          if (finished) return;
+          const previousState = task.state;
+          try {
+            await task.stop();
+          } catch (error) {
+            if (task.state === 'STOPPED') task.state = previousState;
+            throw error;
+          }
+        })
+        .then(() => fail(new DownloadCancelledError('Download cancelado.')))
+        .finally(() => { cancellation = undefined; });
+      return cancellation;
+    });
+
+    task
+      .begin(() => {
+        if (!finished && !cancellation) start?.onStarted?.();
+      })
+      .progress(({ bytesDownloaded, bytesTotal }) => {
+        if (finished || cancellation) return;
+        const progress = { writtenBytes: bytesDownloaded, totalBytes: bytesTotal > 0 ? bytesTotal : null };
+        updateActiveDownload(details, progress);
+        start?.onProgress?.(progress);
+      })
+      .done(async ({ location }) => {
+        if (finished) return;
+        finished = true;
+        try {
+          const downloaded = { ...details, uri: toFileUri(location), savedAt: Date.now() };
+          await saveDownloadedMedia(downloaded);
+          resolve(downloaded);
+        } catch (error) {
+          reject(error);
+        }
+      })
+      .error(({ error, errorCode }) => {
+        if (!cancellation) void fail(new Error('Download falhou (' + errorCode + '): ' + error));
+      });
+
+    if (start) void Promise.resolve().then(() => task.start()).catch(fail);
+    updateActiveDownload(details, {
+      writtenBytes: task.bytesDownloaded,
+      totalBytes: task.bytesTotal > 0 ? task.bytesTotal : null,
+    });
+  });
+  return promise.finally(() => {
+    completeHandler(task.id);
+    attachedTaskIds.delete(task.id);
+  });
+}
+
 export async function removeDownload(url: string): Promise<void> {
   await withWriteLock(async () => {
     const entries = await readDownloads();
@@ -268,46 +362,30 @@ export async function reattachBackgroundDownloads(): Promise<void> {
     const tasks = await getExistingDownloadTasks();
     for (const task of tasks) {
       if (attachedTaskIds.has(task.id)) continue;
-      attachedTaskIds.add(task.id);
-
-      const url = typeof task.metadata.url === 'string' ? task.metadata.url : undefined;
-      const title = typeof task.metadata.title === 'string' ? task.metadata.title : 'Download';
-
-      if (url) {
-        updateActiveDownload(url, title, {
-          writtenBytes: task.bytesDownloaded,
-          totalBytes: task.bytesTotal > 0 ? task.bytesTotal : null,
-        });
+      const { url, title, seriesTitle, categoryKey, posterUrl, seriesPosterUrl, destinationUri } = task.metadata;
+      if (typeof url !== 'string') {
+        attachedTaskIds.add(task.id);
+        const release = () => {
+          completeHandler(task.id);
+          attachedTaskIds.delete(task.id);
+        };
+        task.done(release).error(release);
+        continue;
       }
-
-      task
-        .progress(({ bytesDownloaded, bytesTotal }) => {
-          if (url) {
-            updateActiveDownload(url, title, {
-              writtenBytes: bytesDownloaded,
-              totalBytes: bytesTotal > 0 ? bytesTotal : null,
-            });
-          }
-        })
-        .done(async ({ location }) => {
-          if (url) {
-            try {
-              await saveDownloadedMedia({ url, title, uri: location, savedAt: Date.now() });
-            } catch (error) {
-              console.warn('Não foi possível guardar o download concluído:', error);
-            } finally {
-              clearActiveDownload(url);
-            }
-          }
-          completeHandler(task.id);
-          attachedTaskIds.delete(task.id);
-        })
-        .error(({ error, errorCode }) => {
-          if (url) clearActiveDownload(url);
-          console.warn(`Download retomado falhou (${errorCode}): ${error}`);
-          completeHandler(task.id);
-          attachedTaskIds.delete(task.id);
-        });
+      if (activeDownloads.has(url)) continue;
+      const downloadTitle = typeof title === 'string' ? title : 'Download';
+      const details: DownloadDetails = {
+        url,
+        title: downloadTitle,
+        seriesTitle: typeof seriesTitle === 'string' && seriesTitle ? seriesTitle : downloadTitle,
+        categoryKey: typeof categoryKey === 'string' && categoryKey ? categoryKey : undefined,
+        posterUrl: typeof posterUrl === 'string' ? posterUrl : undefined,
+        seriesPosterUrl: typeof seriesPosterUrl === 'string' ? seriesPosterUrl : undefined,
+      };
+      const download = trackDownload(task, details, typeof destinationUri === 'string' ? destinationUri : undefined);
+      void registerDownload(url, download).catch((error: unknown) => {
+        if (!(error instanceof DownloadCancelledError)) console.warn('Download retomado falhou:', error);
+      });
     }
   } catch (error) {
     console.warn('Não foi possível reatar downloads em segundo plano:', error);
