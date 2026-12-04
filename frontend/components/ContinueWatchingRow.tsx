@@ -39,7 +39,10 @@ export default function ContinueWatchingRow() {
         keyExtractor={(item) => item.content_key}
         contentContainerStyle={styles.list}
         renderItem={({ item }) => <ContinueItem item={item} largeScreen={largeScreen} onPress={openItem} />}
-        removeClippedSubviews={!largeScreen}
+        // Desligado: com Fabric, recortar subviews de uma FlatList
+        // horizontal aninhada dentro da FlatList vertical da Home causa
+        // crash nativo ("addViewAt: failed to insert view ... at index").
+        removeClippedSubviews={false}
       />
     </View>
   );

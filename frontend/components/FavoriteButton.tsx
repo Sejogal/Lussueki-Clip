@@ -1,8 +1,9 @@
 // components/FavoriteButton.tsx
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { StyleSheet, TouchableOpacity } from 'react-native';
+import { Alert, StyleSheet, TouchableOpacity } from 'react-native';
 import { FavoriteItem, useFavorites } from '@/contexts/FavoritesContext';
+import { getFriendlyErrorMessage } from '@/utils/friendlyError';
 
 type Props = {
   item: Omit<FavoriteItem, 'addedAt'>;
@@ -25,7 +26,9 @@ export default function FavoriteButton({ item, variant = 'overlay', size }: Prop
       style={variant === 'overlay' ? styles.overlay : styles.floating}
       onPress={(e) => {
         e.stopPropagation?.();
-        toggleFavorite(item);
+        toggleFavorite(item).catch((error) => {
+          Alert.alert('Não foi possível atualizar favoritos', getFriendlyErrorMessage(error));
+        });
       }}
     >
       <Ionicons

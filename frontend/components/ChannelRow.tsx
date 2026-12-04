@@ -148,7 +148,10 @@ function ChannelRow({ category }: Props) {
         initialNumToRender={8}
         maxToRenderPerBatch={8}
         windowSize={5}
-        removeClippedSubviews={!largeScreen}
+        // Desligado: com Fabric, recortar subviews de uma FlatList
+        // horizontal aninhada dentro de outra FlatList causa crash nativo
+        // ("addViewAt: failed to insert view ... at index").
+        removeClippedSubviews={false}
       />
     </View>
   );

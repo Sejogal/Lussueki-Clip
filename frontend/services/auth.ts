@@ -110,6 +110,30 @@ export class ApiError extends Error {
   }
 }
 
+// Algumas respostas (ex. DELETE /favorites, 204 No Content) vêm sem corpo —
+// response.json() nesse caso lança "Unexpected end of input" em vez de
+// devolver algo útil. Lemos como texto primeiro e só fazemos parse se
+// houver conteúdo.
+async function parseJsonBody<T>(response: Response): Promise<T> {
+  const text = await response.text();
+  return (text ? JSON.parse(text) : undefined) as T;
+}
+
+// O `detail` de um erro FastAPI tanto pode ser uma string simples (erros
+// que nós mesmos levantamos, ex. HTTPException) quanto uma lista de erros
+// de validação do Pydantic (422 — cada item com `msg`/`loc`). Sem isto, um
+// 422 caía sempre na mensagem genérica, escondendo qual campo falhou.
+function extractErrorDetail(detail: unknown): string {
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail)) {
+    const messages = detail
+      .map((item) => (item && typeof item === 'object' && typeof (item as { msg?: unknown }).msg === 'string' ? (item as { msg: string }).msg : null))
+      .filter((msg): msg is string => !!msg);
+    if (messages.length > 0) return messages.join('; ');
+  }
+  return 'Não foi possível concluir a operação.';
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
@@ -131,12 +155,11 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   }
 
   if (!response.ok) {
-    const body = await response.json().catch(() => null);
-    const detail = typeof body?.detail === 'string' ? body.detail : 'Não foi possível concluir a operação.';
-    throw new ApiError(detail, response.status);
+    const body = await parseJsonBody<{ detail?: unknown } | null>(response).catch(() => null);
+    throw new ApiError(extractErrorDetail(body?.detail), response.status);
   }
 
-  return response.json() as Promise<T>;
+  return parseJsonBody<T>(response);
 }
 
 async function authenticatedRequest<T>(accessToken: string, path: string, options: RequestInit = {}): Promise<T> {

@@ -4,7 +4,7 @@
     "slug": "LK-CLIP",
     "version": "1.0.0",
     "orientation": "default",
-    "icon": "./assets/images/app-icon.png",
+    "icon": "./assets/images/app-icon-1024.png",
     "scheme": "lkclip",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
@@ -18,7 +18,7 @@
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/images/app-icon.png",
+        "foregroundImage": "./assets/images/icon-symbol-transparent-1024.png",
         "backgroundImage": "./assets/images/Lussueki Clip Logo.png",
         "monochromeImage": "./assets/images/adaptive-icon.png"
       },

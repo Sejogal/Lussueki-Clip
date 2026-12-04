@@ -194,7 +194,10 @@ function CategoryRow({ categoryKey, config }: Props) {
           initialNumToRender={6}
           maxToRenderPerBatch={6}
           windowSize={5}
-          removeClippedSubviews={!largeScreen}
+          // Desligado: com Fabric, recortar subviews de uma FlatList
+          // horizontal aninhada dentro da FlatList vertical da Home causa
+          // crash nativo ("addViewAt: failed to insert view ... at index").
+          removeClippedSubviews={false}
         />
       )}
     </View>

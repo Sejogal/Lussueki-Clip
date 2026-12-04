@@ -6,6 +6,7 @@ import MainBottomNav from '@/components/MainBottomNav';
 import { useAuth } from '@/contexts/AuthContext';
 import { fetchIptvCatalog } from '@/services/iptv';
 import { IptvCategory, IptvChannel } from '@/utils/iptv';
+import { rankBySimilarity } from '@/utils/search';
 import { normalizePosterUrl } from '@/utils/tmdb';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -78,23 +79,15 @@ export default function IptvScreen() {
     [router]
   );
 
-  // Busca simples: varre todas as categorias já carregadas em memória
+  // Busca por relevância: varre todos os canais já carregados em memória
   // (sem nova requisição de rede, já que o catálogo inteiro já está
-  // no cache do services/iptv.ts).
+  // no cache do services/iptv.ts) e ranqueia pelo mais semelhante primeiro.
   const searchResults = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
+    const query = searchQuery.trim();
     if (query.length < 2 || !categories) return null;
 
-    const results: IptvChannel[] = [];
-    for (const category of categories) {
-      for (const channel of category.channels) {
-        if (channel.title.toLowerCase().includes(query)) {
-          results.push(channel);
-        }
-      }
-    }
-    return results;
-  }, [searchQuery, categories]);
+    return rankBySimilarity(allChannels, query, (channel) => ({ title: channel.title }));
+  }, [searchQuery, categories, allChannels]);
 
   const renderSearchResult = useCallback(
     ({ item }: { item: IptvChannel }) => (

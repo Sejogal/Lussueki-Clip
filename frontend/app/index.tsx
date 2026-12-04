@@ -12,10 +12,11 @@ import PublicDomainRow from '@/components/PublicDomainRow';
 import { CLOUDFLARE_CATEGORIES } from '@/config/cloudflare';
 import { APP_NAME, CATEGORIES, CATEGORY_ORDER, CategoryKey } from '@/config/index';
 import { fetchCategoryContent } from '@/services/api';
-import { PUBLIC_DOMAIN_CATEGORIES } from '@/services/archiveOrg';
-import { CloudflareCategory, fetchCloudflareCategories } from '@/services/cloudflareCatalog';
+import { PUBLIC_DOMAIN_CATEGORIES, searchArchiveOrg } from '@/services/archiveOrg';
+import { CloudflareCategory, fetchCloudflareCatalog, fetchCloudflareCategories } from '@/services/cloudflareCatalog';
 import { getCategoryDisplay } from '@/utils/categoryDisplay';
 import { PlaylistEntry } from '@/utils/playlist';
+import { rankBySimilarity } from '@/utils/search';
 import { normalizePosterUrl } from '@/utils/tmdb';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -33,7 +34,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 
-type SearchResult = PlaylistEntry & { categoryKey: CategoryKey };
+type SearchResult = PlaylistEntry & { categoryKey: string };
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -63,13 +64,12 @@ export default function HomeScreen() {
     };
   }, []);
 
-  // Busca global: quando o usuário digita, buscamos em todas as
-  // categorias em paralelo e juntamos os resultados. Como cada
-  // categoria já é buscada individualmente pelas CategoryRow (com seu
-  // próprio cache de estado), aqui fazemos uma busca independente sob
-  // demanda em vez de depender do que cada fileira já carregou.
+  // Busca global: quando o usuário digita, buscamos nas categorias legado,
+  // no Domínio Público (archive.org) e no Cloudflare em paralelo —
+  // reaproveitando as mesmas funções de fetch (com cache) usadas pelas
+  // fileiras da Home — juntamos tudo e ranqueamos por relevância.
   useEffect(() => {
-    const query = searchQuery.trim().toLowerCase();
+    const query = searchQuery.trim();
 
     if (query.length < 2) {
       setSearchResults(null);
@@ -82,21 +82,42 @@ export default function HomeScreen() {
 
     const timeout = setTimeout(async () => {
       try {
-        const resultsByCategory = await Promise.all(
-          CATEGORY_ORDER.map(async (categoryKey) => {
-            try {
-              const entries = await fetchCategoryContent(categoryKey);
-              return entries
-                .filter((entry) => entry.title.toLowerCase().includes(query))
-                .map((entry) => ({ ...entry, categoryKey }));
-            } catch {
-              return [];
-            }
-          })
-        );
+        const legacyEntries = CATEGORY_ORDER.map(async (categoryKey) => {
+          try {
+            const entries = await fetchCategoryContent(categoryKey);
+            return entries.map((entry) => ({ ...entry, categoryKey }));
+          } catch {
+            return [];
+          }
+        });
+
+        const publicDomainEntries = PUBLIC_DOMAIN_CATEGORIES.map(async (category) => {
+          try {
+            const entries = await searchArchiveOrg(category.query);
+            return entries.map((entry) => ({ ...entry, categoryKey: category.key }));
+          } catch {
+            return [];
+          }
+        });
+
+        const cloudflareEntries = cloudflareCategories.map(async (category) => {
+          try {
+            const entries = await fetchCloudflareCatalog(category.key);
+            return entries.map((entry) => ({ ...entry, categoryKey: category.key }));
+          } catch {
+            return [];
+          }
+        });
+
+        const resultsByGroup = await Promise.all([
+          ...legacyEntries,
+          ...publicDomainEntries,
+          ...cloudflareEntries,
+        ]);
 
         if (cancelled) return;
-        setSearchResults(resultsByCategory.flat());
+        const allEntries = resultsByGroup.flat();
+        setSearchResults(rankBySimilarity(allEntries, query, (entry) => ({ title: entry.title, synopsis: entry.synopsis })));
       } finally {
         if (!cancelled) setSearching(false);
       }
@@ -106,7 +127,7 @@ export default function HomeScreen() {
       cancelled = true;
       clearTimeout(timeout);
     };
-  }, [searchQuery]);
+  }, [searchQuery, cloudflareCategories]);
 
   const handleItemPress = useCallback(
     (item: SearchResult) => {
@@ -213,7 +234,7 @@ export default function HomeScreen() {
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionHeaderTitle}> Domínio Público</Text>
         <Text style={styles.sectionHeaderSubtitle}>
-          Filmes e curtas do archive.org
+          Filmes e curtas
         </Text>
       </View>
     );
