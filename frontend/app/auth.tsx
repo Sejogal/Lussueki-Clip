@@ -1,9 +1,10 @@
 import { useAuth } from '@/contexts/AuthContext';
 import { useFavorites } from '@/contexts/FavoritesContext';
 import MainBottomNav from '@/components/MainBottomNav';
+import { getFriendlyErrorMessage } from '@/utils/friendlyError';
 import { AuthUser, getProfile, getWatchHistory, HistoryItem } from '@/services/auth';
 import { Ionicons } from '@expo/vector-icons';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Href, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -107,10 +108,11 @@ export default function AuthScreen() {
       if (redirect === '/iptv') {
         router.replace('/iptv');
       } else {
-        router.back();
+        if (router.canGoBack()) router.back();
+        else router.replace('/');
       }
     } catch (error) {
-      Alert.alert('Não foi possível entrar', error instanceof Error ? error.message : 'Tente novamente.');
+      Alert.alert('Não foi possível entrar', getFriendlyErrorMessage(error, 'Confira seus dados e tente novamente.'));
     } finally {
       setSubmitting(false);
     }
@@ -174,7 +176,7 @@ export default function AuthScreen() {
               </View>
               <Ionicons name="chevron-forward" size={19} color="#77777d" />
             </TouchableOpacity>
-            <TouchableOpacity style={[styles.actionRow, styles.actionRowSpacing]} onPress={() => router.push('/downloads')}>
+            <TouchableOpacity style={[styles.actionRow, styles.actionRowSpacing]} onPress={() => router.push('/downloads' as Href)}>
               <View style={[styles.actionIcon, styles.downloadIcon]}><Ionicons name="download" size={18} color="#8fd3ff" /></View>
               <View style={styles.actionTextGroup}>
                 <Text style={styles.actionTitle}>Meus downloads</Text>
@@ -281,7 +283,7 @@ export default function AuthScreen() {
             </TouchableOpacity>
             {/* Downloads ficam no aparelho, não na conta — continuam
                 acessíveis mesmo sem login. */}
-            <TouchableOpacity disabled={submitting} onPress={() => router.push('/downloads')}>
+            <TouchableOpacity disabled={submitting} onPress={() => router.push('/downloads' as Href)}>
               <Text style={styles.guestDownloadsLink}>Ver meus downloads neste aparelho</Text>
             </TouchableOpacity>
           </ScrollView>
@@ -301,9 +303,9 @@ const styles = StyleSheet.create({
   eyebrow: { color: '#ff777d', fontSize: 11, fontWeight: '800', marginBottom: 6 },
   pageTitle: { color: '#fff', fontSize: 29, fontWeight: '800' },
   pageSubtitle: { color: '#a1a1a8', fontSize: 14, lineHeight: 20, marginTop: 5 },
-  profilePanel: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#151517', borderWidth: 1, borderColor: '#2a2a2e', borderRadius: 12, padding: 16 },
-  avatar: { width: 58, height: 58, borderRadius: 29, alignItems: 'center', justifyContent: 'center', backgroundColor: '#302023', borderWidth: 1, borderColor: '#613136' },
-  avatarText: { color: '#ff858a', fontSize: 20, fontWeight: '800' },
+  profilePanel: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#151517', borderWidth: 1, borderColor: '#3a2327', borderRadius: 16, padding: 18 },
+  avatar: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', backgroundColor: '#302023', borderWidth: 1.5, borderColor: '#e50914' },
+  avatarText: { color: '#ff858a', fontSize: 22, fontWeight: '800' },
   profileInfo: { flex: 1, minWidth: 0, marginLeft: 14 },
   profileName: { color: '#fff', fontSize: 17, fontWeight: '700' },
   profileEmail: { color: '#a1a1a8', fontSize: 13, marginTop: 3 },
@@ -311,7 +313,7 @@ const styles = StyleSheet.create({
   planText: { color: '#ff9a9e', fontSize: 11, fontWeight: '700' },
   syncNotice: { flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 12, padding: 11, borderRadius: 8, backgroundColor: '#201719' },
   syncNoticeText: { flex: 1, color: '#d4b6b8', fontSize: 12, lineHeight: 17 },
-  statsPanel: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#151517', borderRadius: 10, paddingVertical: 16, marginTop: 14 },
+  statsPanel: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#151517', borderRadius: 14, paddingVertical: 16, marginTop: 14 },
   statItem: { flex: 1, alignItems: 'center' },
   statValue: { color: '#fff', fontSize: 20, fontWeight: '800' },
   statLabel: { color: '#96969d', fontSize: 11, marginTop: 4 },
@@ -320,7 +322,7 @@ const styles = StyleSheet.create({
   sectionHeadingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   sectionTitle: { color: '#fff', fontSize: 16, fontWeight: '700', marginBottom: 11 },
   sectionCount: { color: '#96969d', fontSize: 12, marginBottom: 11 },
-  actionRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#151517', borderRadius: 9, padding: 13, minHeight: 66 },
+  actionRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#151517', borderWidth: 1, borderColor: '#242428', borderRadius: 14, padding: 13, minHeight: 66 },
   actionRowSpacing: { marginTop: 10 },
   actionIcon: { width: 38, height: 38, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   favoriteIcon: { backgroundColor: '#302023' },
@@ -333,18 +335,18 @@ const styles = StyleSheet.create({
   historyInfo: { flex: 1, minWidth: 0, marginHorizontal: 11 },
   historyTitle: { color: '#f5f5f6', fontSize: 14, fontWeight: '600' },
   historyMeta: { color: '#96969d', fontSize: 11, marginTop: 4 },
-  emptyHistory: { flexDirection: 'row', alignItems: 'center', gap: 11, backgroundColor: '#151517', borderRadius: 9, padding: 14 },
+  emptyHistory: { flexDirection: 'row', alignItems: 'center', gap: 11, backgroundColor: '#151517', borderRadius: 12, padding: 14 },
   emptyHistoryText: { flex: 1, color: '#96969d', fontSize: 13, lineHeight: 18 },
   detailRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#29292d' },
   detailLabel: { color: '#96969d', fontSize: 13 },
   detailValue: { flex: 1, color: '#e7e7e9', fontSize: 13, textAlign: 'right' },
-  signOutButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 48, marginTop: 25, borderWidth: 1, borderColor: '#47282b', borderRadius: 8 },
+  signOutButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 50, marginTop: 25, borderWidth: 1, borderColor: '#47282b', borderRadius: 12 },
   signOutText: { color: '#ff858a', fontSize: 14, fontWeight: '700' },
   guestContent: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 24, paddingTop: 28, paddingBottom: 32 },
-  guestMark: { width: 54, height: 54, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: '#302023', marginBottom: 25 },
-  input: { color: '#fff', backgroundColor: '#171719', borderWidth: 1, borderColor: '#303034', borderRadius: 8, paddingHorizontal: 14, height: 52, fontSize: 15, marginTop: 12 },
+  guestMark: { width: 58, height: 58, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: '#302023', borderWidth: 1, borderColor: '#4a2327', marginBottom: 25 },
+  input: { color: '#fff', backgroundColor: '#171719', borderWidth: 1, borderColor: '#303034', borderRadius: 12, paddingHorizontal: 14, height: 52, fontSize: 15, marginTop: 12 },
   hint: { color: '#96969d', fontSize: 12, marginTop: 8 },
-  primaryButton: { backgroundColor: '#d91620', borderRadius: 8, minHeight: 52, justifyContent: 'center', alignItems: 'center', marginTop: 20 },
+  primaryButton: { backgroundColor: '#d91620', borderRadius: 12, minHeight: 52, justifyContent: 'center', alignItems: 'center', marginTop: 20 },
   primaryButtonText: { color: '#fff', fontSize: 15, fontWeight: '800' },
   switchText: { color: '#f1f1f2', textAlign: 'center', fontSize: 14, fontWeight: '700', marginTop: 20, padding: 8 },
   guestDownloadsLink: { color: '#8e8e93', textAlign: 'center', fontSize: 13, marginTop: 4, padding: 8 },

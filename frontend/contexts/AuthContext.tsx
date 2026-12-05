@@ -2,6 +2,9 @@ import {
   ApiError,
   AuthSession,
   getHistory,
+  getOfflineHistory,
+  flushOfflineWatches,
+  queueOfflineWatch,
   HistoryItem,
   getStoredSession,
   registerWatch as sendWatch,
@@ -42,10 +45,19 @@ export function AuthProvider({ children }: PropsWithChildren) {
       return;
     }
     try {
-      setHistory(await getHistory(session.accessToken));
+      await flushOfflineWatches(session.accessToken, session.user.id);
+      const remote = await getHistory(session.accessToken);
+      const local = await getOfflineHistory(session.user.id);
+      const merged = new Map(remote.map((item) => [item.content_key, item]));
+      for (const item of local) {
+        const existing = merged.get(item.content_key);
+        if (!existing || item.last_watched_at > existing.last_watched_at) merged.set(item.content_key, item);
+      }
+      setHistory([...merged.values()].sort((a, b) => b.last_watched_at.localeCompare(a.last_watched_at)));
     } catch (error) {
       console.error('Erro ao carregar histórico:', error);
-      setHistory([]);
+      const local = await getOfflineHistory(session.user.id);
+      setHistory(local.sort((a, b) => b.last_watched_at.localeCompare(a.last_watched_at)));
     }
   }, [session]);
 
@@ -70,7 +82,18 @@ export function AuthProvider({ children }: PropsWithChildren) {
     async (payload: WatchPayload) => {
       if (!session) return;
       try {
-        await sendWatch(session.accessToken, payload);
+        try {
+          await sendWatch(session.accessToken, payload);
+        } catch (error) {
+          await queueOfflineWatch(session.user.id, payload);
+          setHistory((current) => [{
+            ...payload,
+            id: -Date.now(),
+            view_count: 1,
+            last_watched_at: new Date().toISOString(),
+          } as HistoryItem, ...current.filter((item) => item.content_key !== payload.content_key)]);
+          throw error;
+        }
         await refreshHistory();
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) {

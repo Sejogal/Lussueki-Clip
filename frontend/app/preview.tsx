@@ -4,7 +4,7 @@
 // favoritos, busca) antes de ir para o player. TV ao vivo e itens que já
 // estão "em andamento" (continuar assistindo, downloads já feitos) pulam
 // esta tela e vão direto ao player — não faz sentido interromper quem já
-// escolheu, mesma razão que já pula o botão de download.
+// escolheu.
 //
 // Resolve a playlist aqui mesmo (mesma lógica recursiva do player: uma
 // categoria pode apontar pra uma lista de temporadas, que aponta pra uma
@@ -20,13 +20,16 @@
 // verdade (capa em alta resolução + categoria) em vez de inventar texto.
 import FavoriteButton from '@/components/FavoriteButton';
 import { ARCHIVE_ITEM_PREFIX, getArchiveOrgPlayableUrl } from '@/services/archiveOrg';
+import { DownloadCancelledError, downloadMedia, getActiveDownloads, getDownloadedMedia, listDownloads, subscribeToActiveDownloads } from '@/services/downloads';
 import { getCategoryDisplay } from '@/utils/categoryDisplay';
 import { fetchPlaylistEntries, isDirectMediaUrl, PlaylistEntry } from '@/utils/playlist';
 import { getHiResImage, normalizePosterUrl } from '@/utils/tmdb';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Href } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Dimensions, FlatList, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -39,11 +42,13 @@ function paramToString(value: string | string[] | undefined): string {
 }
 
 function friendlyResolveError(err: unknown): string {
-  const message = String(err instanceof Error ? err.message : err);
+  const message = String(err instanceof Error ? err.message : err).toLowerCase();
   if (/network request failed|failed to fetch|networkerror|timeout/i.test(message)) {
     return 'Não foi possível conectar à fonte deste conteúdo. Verifique sua conexão e tente novamente.';
   }
-  return 'Não foi possível abrir este conteúdo. O link pode estar indisponível.';
+  if (/404|not found|não encontrado/.test(message)) return 'Este conteúdo não está disponível neste momento.';
+  if (/403|forbidden|recus/.test(message)) return 'A fonte recusou o acesso ao conteúdo. Tente novamente mais tarde.';
+  return 'Não foi possível abrir este conteúdo agora. Tente novamente ou escolha outro título.';
 }
 
 const EpisodeItem = React.memo(function EpisodeItem({
@@ -51,6 +56,7 @@ const EpisodeItem = React.memo(function EpisodeItem({
   index,
   fallbackPosterUrl,
   onPress,
+  downloadButton,
 }: {
   item: PlaylistEntry;
   index: number;
@@ -59,26 +65,30 @@ const EpisodeItem = React.memo(function EpisodeItem({
   // o número, sem nenhuma imagem.
   fallbackPosterUrl?: string;
   onPress: (item: PlaylistEntry) => void;
+  downloadButton: React.ReactNode;
 }) {
   const posterUrl = normalizePosterUrl(item.posterUrl) ?? fallbackPosterUrl;
   return (
-    <TouchableOpacity focusable style={styles.episodeItem} onPress={() => onPress(item)}>
-      <View style={styles.episodeThumbWrap}>
-        {posterUrl ? (
-          <>
-            <Image source={{ uri: posterUrl }} style={styles.episodeThumbImage} resizeMode="cover" />
-            <View style={styles.episodeIndexBadge}>
-              <Text style={styles.episodeIndexBadgeText}>{index + 1}</Text>
-            </View>
-          </>
-        ) : (
-          <Text style={styles.episodeIndexText}>{index + 1}</Text>
-        )}
-      </View>
-      <Text style={styles.episodeItemText} numberOfLines={2}>
-        {item.title}
-      </Text>
-    </TouchableOpacity>
+    <View style={styles.episodeRow}>
+      <TouchableOpacity focusable style={styles.episodeItem} onPress={() => onPress(item)}>
+        <View style={styles.episodeThumbWrap}>
+          {posterUrl ? (
+            <>
+              <Image source={{ uri: posterUrl }} style={styles.episodeThumbImage} resizeMode="cover" />
+              <View style={styles.episodeIndexBadge}>
+                <Text style={styles.episodeIndexBadgeText}>{index + 1}</Text>
+              </View>
+            </>
+          ) : (
+            <Text style={styles.episodeIndexText}>{index + 1}</Text>
+          )}
+        </View>
+        <Text style={styles.episodeItemText} numberOfLines={2}>
+          {item.title}
+        </Text>
+      </TouchableOpacity>
+      {downloadButton}
+    </View>
   );
 });
 
@@ -104,6 +114,83 @@ export default function PreviewScreen() {
   const [currentList, setCurrentList] = useState<ListLevel | null>(null);
   const [listStack, setListStack] = useState<ListLevel[]>([]);
   const [resolvedLeaf, setResolvedLeaf] = useState<{ title: string; url: string } | null>(null);
+  const [savedUrls, setSavedUrls] = useState<Set<string>>(new Set());
+  const [pendingUrls, setPendingUrls] = useState<Set<string>>(new Set());
+  const pendingDownloads = useRef(new Set<string>());
+  const [downloadNotice, setDownloadNotice] = useState<'started' | 'error' | null>(null);
+  const [showWatermark, setShowWatermark] = useState(true);
+  const activeDownloads = useSyncExternalStore(subscribeToActiveDownloads, getActiveDownloads, getActiveDownloads);
+  const activeUrls = activeDownloads.map((item) => item.url).join('\u0000');
+
+  useEffect(() => {
+    void AsyncStorage.getItem('@lk-clip/settings/watermark').then((value) => setShowWatermark(value !== 'false'));
+  }, []);
+
+  useFocusEffect(useCallback(() => {
+    let focused = true;
+    const transferring = new Set(activeUrls.split('\u0000'));
+    void listDownloads()
+      .then((items) => {
+        if (focused) setSavedUrls(new Set(items.map((item) => item.url).filter((url) => !transferring.has(url))));
+      })
+      .catch((error: unknown) => console.warn('Não foi possível consultar os downloads:', error));
+    return () => { focused = false; };
+  }, [activeUrls]));
+
+  const handleDownload = useCallback(async (entry: PlaylistEntry) => {
+    if (pendingDownloads.current.has(entry.url)) return;
+    pendingDownloads.current.add(entry.url);
+    setPendingUrls(new Set(pendingDownloads.current));
+    try {
+      const media = entry.url.startsWith(ARCHIVE_ITEM_PREFIX)
+        ? await getArchiveOrgPlayableUrl(entry.url.slice(ARCHIVE_ITEM_PREFIX.length))
+        : entry;
+      if (!media) throw new Error('Vídeo indisponível para download.');
+      if (await getDownloadedMedia(media.url)) return;
+      if (getActiveDownloads().some((item) => item.url === media.url)) {
+        setDownloadNotice('started');
+        return;
+      }
+      await downloadMedia(media.url, media.title || entry.title, undefined, {
+        seriesTitle: title,
+        categoryKey,
+        posterUrl: normalizePosterUrl(entry.posterUrl) ?? normalizePosterUrl(posterUrl),
+        seriesPosterUrl: normalizePosterUrl(posterUrl),
+        onStarted: () => setDownloadNotice('started'),
+      });
+    } catch (error) {
+      if (error instanceof DownloadCancelledError) return;
+      console.warn('Não foi possível baixar o conteúdo:', error);
+      setDownloadNotice('error');
+    } finally {
+      pendingDownloads.current.delete(entry.url);
+      setPendingUrls(new Set(pendingDownloads.current));
+    }
+  }, [categoryKey, posterUrl, title]);
+
+  const renderDownloadButton = useCallback((entry: PlaylistEntry) => {
+    if (
+      categoryKey.startsWith('iptv:') ||
+      entry.url.startsWith('file://') ||
+      entry.url.split('?')[0].toLowerCase().endsWith('.m3u8') ||
+      (!isDirectMediaUrl(entry.url) && !entry.url.startsWith(ARCHIVE_ITEM_PREFIX))
+    ) return null;
+
+    const saved = savedUrls.has(entry.url);
+    const downloading = pendingUrls.has(entry.url) || activeDownloads.some((item) => item.url === entry.url);
+    return (
+      <TouchableOpacity
+        focusable
+        accessibilityRole="button"
+        accessibilityLabel={saved ? 'Conteúdo baixado' : downloading ? 'Download em andamento' : `Baixar ${entry.title}`}
+        disabled={saved || downloading}
+        style={styles.downloadButton}
+        onPress={() => void handleDownload(entry)}
+      >
+        <Ionicons name={saved ? 'checkmark-circle-outline' : downloading ? 'time-outline' : 'download-outline'} size={22} color="#fff" />
+      </TouchableOpacity>
+    );
+  }, [activeDownloads, categoryKey, handleDownload, pendingUrls, savedUrls]);
 
   const currentListRef = useRef<ListLevel | null>(null);
   useEffect(() => {
@@ -217,15 +304,22 @@ export default function PreviewScreen() {
       setCurrentList(previous);
       return;
     }
-    router.back();
+    if (router.canGoBack()) router.back();
+    else router.replace('/');
   };
 
   const normalizedSeriesPoster = normalizePosterUrl(posterUrl);
   const renderEpisodeItem = useCallback(
     ({ item, index }: { item: PlaylistEntry; index: number }) => (
-      <EpisodeItem item={item} index={index} fallbackPosterUrl={normalizedSeriesPoster} onPress={handleEntryPress} />
+      <EpisodeItem
+        item={item}
+        index={index}
+        fallbackPosterUrl={normalizedSeriesPoster}
+        onPress={handleEntryPress}
+        downloadButton={renderDownloadButton(item)}
+      />
     ),
-    [handleEntryPress, normalizedSeriesPoster]
+    [handleEntryPress, normalizedSeriesPoster, renderDownloadButton]
   );
   const episodeKeyExtractor = useCallback((item: PlaylistEntry, index: number) => `${index}-${item.url}`, []);
 
@@ -267,15 +361,18 @@ export default function PreviewScreen() {
                 {title}
               </Text>
             </View>
-            <TouchableOpacity
-              accessibilityRole="button"
-              style={[styles.playButton, assistirDisabled && styles.playButtonDisabled]}
-              disabled={assistirDisabled}
-              onPress={handleAssistir}
-            >
-              {!coverResolving && <Ionicons name="play" size={20} color="#000" />}
-              <Text style={styles.playButtonText}>{assistirLabel}</Text>
-            </TouchableOpacity>
+            <View style={styles.playActions}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                style={[styles.playButton, assistirDisabled && styles.playButtonDisabled]}
+                disabled={assistirDisabled}
+                onPress={handleAssistir}
+              >
+                {!coverResolving && <Ionicons name="play" size={20} color="#000" />}
+                <Text style={styles.playButtonText}>{assistirLabel}</Text>
+              </TouchableOpacity>
+              {resolvedLeaf && !assistirDisabled && renderDownloadButton(resolvedLeaf)}
+            </View>
           </View>
         )}
 
@@ -292,6 +389,28 @@ export default function PreviewScreen() {
           </View>
         )}
       </View>
+
+      {downloadNotice && (
+        <View style={styles.downloadNotice} accessibilityLiveRegion="polite">
+          <Text style={styles.downloadNoticeText}>
+            {downloadNotice === 'error' ? 'Não foi possível iniciar o download.' : 'Download iniciado'}
+          </Text>
+          {downloadNotice === 'started' && (
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={() => {
+                setDownloadNotice(null);
+                router.push('/downloads' as Href);
+              }}
+            >
+              <Text style={styles.downloadNoticeAction}>Ver em Downloads</Text>
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Fechar aviso" onPress={() => setDownloadNotice(null)}>
+            <Ionicons name="close" size={20} color="#fff" />
+          </TouchableOpacity>
+        </View>
+      )}
 
       {!showingList && !resolveError && synopsis && (
         <ScrollView contentContainerStyle={styles.synopsisContent} showsVerticalScrollIndicator={false}>
@@ -336,7 +455,7 @@ export default function PreviewScreen() {
             maxToRenderPerBatch={10}
             windowSize={7}
             removeClippedSubviews
-            ListFooterComponent={<Text style={styles.appWatermark}>Lussueki Clip</Text>}
+            ListFooterComponent={showWatermark ? <Text style={styles.appWatermark}>Lussueki Clip</Text> : undefined}
           />
         </>
       )}
@@ -447,7 +566,22 @@ const styles = StyleSheet.create({
   inlineResolving: { paddingHorizontal: 16, paddingVertical: 8 },
   inlineResolvingText: { color: '#8e8e93', fontSize: 12 },
   episodeList: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 30 },
-  episodeItem: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 9 },
+  episodeRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  episodeItem: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 9 },
+  playActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  downloadButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  downloadNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginHorizontal: 16,
+    marginBottom: 6,
+    padding: 12,
+    borderRadius: 8,
+    backgroundColor: '#202026',
+  },
+  downloadNoticeText: { flex: 1, color: '#fff', fontSize: 14 },
+  downloadNoticeAction: { color: '#8fd3ff', fontSize: 14, fontWeight: '700' },
   episodeThumbWrap: {
     width: 56,
     height: 56,

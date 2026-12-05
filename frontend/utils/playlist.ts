@@ -41,9 +41,11 @@ function isUsableHttpUrl(url: URL): boolean {
 // Entradas promocionais que aparecem misturadas nas playlists reais
 // (ex: "---WitFlixBr---" apontando pro loop de propaganda) — filtramos
 // pra não aparecerem como conteúdo de verdade.
-function isPromotionalEntry(title: string): boolean {
+export function isPromotionalEntry(title: string): boolean {
   const normalized = title.trim().toLowerCase();
-  return /^-+\s*witflix/i.test(normalized) || normalized.includes('witflixloop');
+  return /^[*\s-]*witflix(?:br)?[*\s-]*$/.test(normalized)
+    || /^-+\s*witflix/.test(normalized)
+    || normalized.includes('witflixloop');
 }
 
 /**
@@ -224,7 +226,8 @@ export function parseArchiveDirectoryListing(html: string, baseUrl: string): Pla
  */
 export async function fetchPlaylistEntries(url: string): Promise<PlaylistEntry[]> {
   const cached = await readDeviceCache<PlaylistEntry[]>(`playlist:${url}`);
-  if (cached?.fresh) return filterFailedContent(cached.value);
+  const cachedEntries = cached?.value.filter((entry) => !isPromotionalEntry(entry.title));
+  if (cached?.fresh && cachedEntries) return filterFailedContent(cachedEntries);
 
   try {
     const response = await fetchWithTimeout(url, { headers: { 'User-Agent': USER_AGENT } });
@@ -235,7 +238,7 @@ export async function fetchPlaylistEntries(url: string): Promise<PlaylistEntry[]
     await writeDeviceCache(`playlist:${url}`, entries);
     return filterFailedContent(entries);
   } catch (error) {
-    if (cached) return filterFailedContent(cached.value);
+    if (cachedEntries) return filterFailedContent(cachedEntries);
     throw error;
   }
 }

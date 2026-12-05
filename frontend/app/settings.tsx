@@ -1,4 +1,3 @@
-import AppBrand from '@/components/AppBrand';
 import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
@@ -6,12 +5,49 @@ import React, { useState } from 'react';
 import { ActivityIndicator, Alert, Linking, SafeAreaView, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { clearDeviceCache } from '@/services/deviceCache';
 import { invalidateIptvCache } from '@/services/iptv';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useAuth } from '@/contexts/AuthContext';
+import { clearOfflineHistory } from '@/services/auth';
+import { listDownloads, removeDownload } from '@/services/downloads';
 
 const PORTFOLIO_URL = 'https://portfolio-m7sj.onrender.com/';
 
 export default function SettingsScreen() {
   const router = useRouter();
   const [clearingCache, setClearingCache] = useState(false);
+  const [wifiOnly, setWifiOnly] = useState(false);
+  const [showWatermark, setShowWatermark] = useState(true);
+  const { session } = useAuth();
+
+  React.useEffect(() => {
+    void AsyncStorage.multiGet(['@lk-clip/settings/wifi-only', '@lk-clip/settings/watermark']).then((values) => {
+      setWifiOnly(values[0][1] === 'true');
+      setShowWatermark(values[1][1] !== 'false');
+    });
+  }, []);
+
+  const toggleSetting = (key: string, value: boolean, setter: (next: boolean) => void) => {
+    setter(!value);
+    void AsyncStorage.setItem(key, String(!value));
+  };
+
+  const clearHistory = () => {
+    if (!session) {
+      Alert.alert('Histórico local', 'Entre na sua conta para limpar o histórico de reprodução.');
+      return;
+    }
+    Alert.alert('Limpar histórico?', 'Os itens de “Continuar assistindo” guardados neste aparelho serão removidos.', [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Limpar', style: 'destructive', onPress: () => void clearOfflineHistory(session.user.id) },
+    ]);
+  };
+
+  const clearDownloads = () => {
+    Alert.alert('Limpar downloads?', 'Todos os vídeos baixados serão removidos deste aparelho.', [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Apagar', style: 'destructive', onPress: () => void listDownloads().then((items) => Promise.all(items.map((item) => removeDownload(item.url)))) },
+    ]);
+  };
 
   const openPortfolio = async () => {
     try {
@@ -48,7 +84,7 @@ export default function SettingsScreen() {
           accessibilityRole="button"
           accessibilityLabel="Voltar"
           style={styles.backButton}
-          onPress={() => router.back()}
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
         >
           <Ionicons name="arrow-back" size={21} color="#fff" />
         </TouchableOpacity>
@@ -64,6 +100,40 @@ export default function SettingsScreen() {
         <Text style={styles.introText}>
           Um projeto independente para reunir filmes, séries, animes e canais ao vivo em uma experiência simples de explorar.
         </Text>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Reprodução</Text>
+          <TouchableOpacity style={styles.storageRow} onPress={clearHistory}>
+            <View style={[styles.storageIcon, styles.cacheIcon]}><Ionicons name="time-outline" size={18} color="#8fd3ff" /></View>
+            <View style={styles.storageTextGroup}><Text style={styles.storageTitle}>Limpar histórico local</Text><Text style={styles.storageSubtitle}>Remove os itens salvos para continuar assistindo</Text></View>
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Downloads</Text>
+          <TouchableOpacity style={styles.storageRow} onPress={clearDownloads}>
+            <View style={[styles.storageIcon, styles.cacheIcon]}><Ionicons name="trash-outline" size={18} color="#8fd3ff" /></View>
+            <View style={styles.storageTextGroup}><Text style={styles.storageTitle}>Limpar downloads concluídos</Text><Text style={styles.storageSubtitle}>Libera espaço removendo vídeos deste aparelho</Text></View>
+          </TouchableOpacity>
+          <TouchableOpacity style={[styles.storageRow, styles.rowSpacing]} onPress={() => toggleSetting('@lk-clip/settings/wifi-only', wifiOnly, setWifiOnly)}>
+            <View style={[styles.storageIcon, styles.cacheIcon]}><Ionicons name="wifi-outline" size={18} color="#8fd3ff" /></View>
+            <View style={styles.storageTextGroup}><Text style={styles.storageTitle}>Baixar somente no Wi-Fi</Text><Text style={styles.storageSubtitle}>{wifiOnly ? 'Ativado' : 'Desativado'}</Text></View>
+            <Ionicons name={wifiOnly ? 'checkmark-circle' : 'ellipse-outline'} size={22} color={wifiOnly ? '#8fd3ff' : '#666'} />
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Conteúdo</Text>
+          <TouchableOpacity style={styles.storageRow} onPress={confirmClearCache}>
+            <View style={[styles.storageIcon, styles.cacheIcon]}><Ionicons name="refresh-outline" size={18} color="#8fd3ff" /></View><View style={styles.storageTextGroup}><Text style={styles.storageTitle}>Atualizar listas agora</Text><Text style={styles.storageSubtitle}>Busca novamente filmes, séries e canais</Text></View>
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Privacidade e ajuda</Text>
+          <View style={styles.storageRow}><View style={[styles.storageIcon, styles.cacheIcon]}><Ionicons name="shield-checkmark-outline" size={18} color="#8fd3ff" /></View><View style={styles.storageTextGroup}><Text style={styles.storageTitle}>Dados locais</Text><Text style={styles.storageSubtitle}>Sessão, histórico e preferências ficam neste aparelho</Text></View></View>
+          <TouchableOpacity style={[styles.storageRow, styles.rowSpacing]} onPress={() => Alert.alert('Ajuda', 'Se um conteúdo não abrir, verifique a conexão, tente novamente ou escolha outro título.')}><View style={[styles.storageIcon, styles.cacheIcon]}><Ionicons name="help-circle-outline" size={18} color="#8fd3ff" /></View><View style={styles.storageTextGroup}><Text style={styles.storageTitle}>Ajuda</Text><Text style={styles.storageSubtitle}>Dicas para resolver problemas de reprodução</Text></View></TouchableOpacity>
+        </View>
 
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Armazenamento</Text>
@@ -130,6 +200,7 @@ const styles = StyleSheet.create({
   section: { marginTop: 32 },
   sectionTitle: { color: '#f4f4f5', fontSize: 16, fontWeight: '700', marginBottom: 12 },
   storageRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, backgroundColor: '#151517', borderWidth: 1, borderColor: '#2a2a2e', borderRadius: 9, paddingHorizontal: 14 },
+  rowSpacing: { marginTop: 8 },
   storageIcon: { width: 36, height: 36, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   cacheIcon: { backgroundColor: '#17262e' },
   storageTextGroup: { flex: 1 },

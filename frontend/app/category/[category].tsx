@@ -123,12 +123,11 @@ export default function CategoryDetailScreen() {
           accessibilityRole="button"
           accessibilityLabel="Voltar"
           style={styles.backButton}
-          onPress={() => router.back()}
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
         >
           <Ionicons name="arrow-back" size={21} color="#fff" />
         </TouchableOpacity>
         <View style={styles.headerText}>
-          <AppBrand />
           <Text style={[styles.title, largeScreen && styles.titleLarge]}>{config ? `${config.icon}  ${config.label}` : 'Categoria'}</Text>
           <Text style={styles.subtitle}>{items.length} títulos disponíveis</Text>
         </View>

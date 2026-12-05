@@ -18,7 +18,7 @@ export default function CategoriesScreen() {
         <Text style={styles.subtitle}>Encontre filmes, séries, animes e mais.</Text>
       </View>
       <FlatList data={CATEGORY_ORDER} keyExtractor={(category) => category} renderItem={renderCategory} contentContainerStyle={styles.list} showsVerticalScrollIndicator={false} />
-      <MainBottomNav active="categories" />
+      <MainBottomNav active="home" />
     </View>
   );
 }

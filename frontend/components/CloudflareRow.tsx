@@ -4,6 +4,7 @@ import { CloudflareCategory } from '@/config/cloudflare';
 import { fetchCloudflareCatalog } from '@/services/cloudflareCatalog';
 import { PlaylistEntry } from '@/utils/playlist';
 import { normalizePosterUrl } from '@/utils/tmdb';
+import { getFriendlyErrorMessage } from '@/utils/friendlyError';
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useState } from 'react';
 import {
@@ -66,21 +67,21 @@ function CloudflareRow({ category }: Props) {
   const posterHeight = Math.round(posterWidth * 1.42);
   const [items, setItems] = useState<PlaylistEntry[] | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useFocusEffect(useCallback(() => {
     let cancelled = false;
 
     (async () => {
       setLoading(true);
-      setError(false);
+      setError(null);
       try {
         const entries = await fetchCloudflareCatalog(category.key);
         if (cancelled) return;
         setItems(entries);
       } catch (err) {
         console.error(`❌ Erro ao carregar catálogo Cloudflare ${category.key}:`, err);
-        if (!cancelled) setError(true);
+        if (!cancelled) setError(getFriendlyErrorMessage(err, 'Não foi possível carregar esta categoria agora.'));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -121,7 +122,8 @@ function CloudflareRow({ category }: Props) {
 
   // Mesmo comportamento das outras fileiras: categoria sem conteúdo (ou com
   // erro) simplesmente não aparece, em vez de mostrar uma fileira quebrada.
-  if (!loading && (error || !items || items.length === 0)) {
+  if (!loading && error) return <Text style={styles.errorText}>{error}</Text>;
+  if (!loading && (!items || items.length === 0)) {
     return null;
   }
 
@@ -152,7 +154,10 @@ function CloudflareRow({ category }: Props) {
           initialNumToRender={6}
           maxToRenderPerBatch={6}
           windowSize={5}
-          removeClippedSubviews={!largeScreen}
+          // Desligado: com Fabric, recortar subviews de uma FlatList
+          // horizontal aninhada dentro da FlatList vertical da Home causa
+          // crash nativo ("addViewAt: failed to insert view ... at index").
+          removeClippedSubviews={false}
         />
       )}
     </View>
@@ -176,4 +181,5 @@ const styles = StyleSheet.create({
   posterFallbackIcon: { fontSize: 32 },
   posterTitle: { color: '#d1d1d6', fontSize: 12, marginTop: 6, lineHeight: 15 },
   posterTitleLarge: { fontSize: 16, lineHeight: 21, fontWeight: '600' },
+  errorText: { color: '#a1a1a8', fontSize: 13, paddingHorizontal: 16, paddingVertical: 12 },
 });

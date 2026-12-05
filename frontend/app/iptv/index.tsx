@@ -1,14 +1,16 @@
 // app/iptv/index.tsx
-import ChannelRow from '@/components/ChannelRow';
 import AppBrand from '@/components/AppBrand';
+import ChannelRow, { ChannelItem } from '@/components/ChannelRow';
+import IptvCategoryChipsBar from '@/components/IptvCategoryChipsBar';
 import MainBottomNav from '@/components/MainBottomNav';
 import { useAuth } from '@/contexts/AuthContext';
 import { fetchIptvCatalog } from '@/services/iptv';
 import { IptvCategory, IptvChannel } from '@/utils/iptv';
+import { rankBySimilarity } from '@/utils/search';
 import { normalizePosterUrl } from '@/utils/tmdb';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -31,6 +33,13 @@ export default function IptvScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [viewMode, setViewMode] = useState<'rows' | 'list'>('rows');
+  const categoriesListRef = useRef<FlatList<IptvCategory>>(null);
+
+  const allChannels = useMemo(
+    () => categories?.flatMap((category) => category.channels) ?? [],
+    [categories]
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -70,23 +79,15 @@ export default function IptvScreen() {
     [router]
   );
 
-  // Busca simples: varre todas as categorias já carregadas em memória
+  // Busca por relevância: varre todos os canais já carregados em memória
   // (sem nova requisição de rede, já que o catálogo inteiro já está
-  // no cache do services/iptv.ts).
+  // no cache do services/iptv.ts) e ranqueia pelo mais semelhante primeiro.
   const searchResults = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
+    const query = searchQuery.trim();
     if (query.length < 2 || !categories) return null;
 
-    const results: IptvChannel[] = [];
-    for (const category of categories) {
-      for (const channel of category.channels) {
-        if (channel.title.toLowerCase().includes(query)) {
-          results.push(channel);
-        }
-      }
-    }
-    return results;
-  }, [searchQuery, categories]);
+    return rankBySimilarity(allChannels, query, (channel) => ({ title: channel.title }));
+  }, [searchQuery, categories, allChannels]);
 
   const renderSearchResult = useCallback(
     ({ item }: { item: IptvChannel }) => (
@@ -117,6 +118,13 @@ export default function IptvScreen() {
 
   const isSearchMode = searchQuery.trim().length >= 2;
 
+  // Fallback padrão do FlatList pra scrollToIndex quando o item alvo ainda
+  // não foi medido (categoria fora da janela inicial de render).
+  const handleScrollToIndexFailed = useCallback((info: { index: number; averageItemLength: number }) => {
+    categoriesListRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: true });
+    setTimeout(() => categoriesListRef.current?.scrollToIndex({ index: info.index, animated: true }), 100);
+  }, []);
+
   if (authLoading || !session) {
     return (
       <View style={[styles.container, styles.centerContent]}>
@@ -128,7 +136,16 @@ export default function IptvScreen() {
   return (
     <View style={styles.container}>
       <View style={[styles.header, { paddingTop: Platform.OS === 'ios' ? 54 : largeScreen ? 20 : 44 }]}>
-        <Text style={styles.headerTitle}>📺 TV ao vivo</Text>
+        <AppBrand />
+        <TouchableOpacity
+          focusable
+          accessibilityRole="button"
+          accessibilityLabel={viewMode === 'rows' ? 'Ver em coluna' : 'Ver por categoria'}
+          style={styles.viewToggleButton}
+          onPress={() => setViewMode((mode) => (mode === 'rows' ? 'list' : 'rows'))}
+        >
+          <Ionicons name={viewMode === 'rows' ? 'list-outline' : 'apps-outline'} size={largeScreen ? 24 : 21} color="#fff" />
+        </TouchableOpacity>
       </View>
 
       <View style={[styles.searchContainer, largeScreen && styles.searchContainerLarge]}>
@@ -176,14 +193,29 @@ export default function IptvScreen() {
             <Text style={styles.emptyText}>Nenhum canal encontrado para &quot;{searchQuery}&quot;</Text>
           </View>
         )
-      ) : (
+      ) : viewMode === 'list' ? (
         <FlatList
-          data={categories ?? []}
-          keyExtractor={(item) => item.group}
-          renderItem={({ item }) => <ChannelRow category={item} />}
-          contentContainerStyle={styles.categoriesList}
+          data={allChannels}
+          keyExtractor={(item, index) => `${index}-${item.url}`}
+          contentContainerStyle={styles.listContainer}
           showsVerticalScrollIndicator={false}
+          renderItem={({ item }) => (
+            <ChannelItem channel={item} onPress={handleChannelPress} logoSize={52} largeScreen={largeScreen} layout="list" />
+          )}
         />
+      ) : (
+        <>
+          {categories && <IptvCategoryChipsBar categories={categories} onSelect={(index) => categoriesListRef.current?.scrollToIndex({ index, animated: true })} />}
+          <FlatList
+            ref={categoriesListRef}
+            data={categories ?? []}
+            keyExtractor={(item) => item.group}
+            renderItem={({ item }) => <ChannelRow category={item} />}
+            contentContainerStyle={styles.categoriesList}
+            showsVerticalScrollIndicator={false}
+            onScrollToIndexFailed={handleScrollToIndexFailed}
+          />
+        </>
       )}
       <MainBottomNav active="iptv" />
     </View>
@@ -207,15 +239,18 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: 20,
     paddingTop: Platform.OS === 'ios' ? 54 : 44,
     paddingBottom: 10,
   },
-  headerTitle: {
-    fontSize: 20,
-    lineHeight: 26,
-    fontWeight: '800',
-    color: '#fff',
+  viewToggleButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#19191c',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   searchContainer: {
     flexDirection: 'row',
@@ -238,6 +273,10 @@ const styles = StyleSheet.create({
     color: '#fff',
   },
   categoriesList: {
+    paddingBottom: 30,
+  },
+  listContainer: {
+    paddingHorizontal: 16,
     paddingBottom: 30,
   },
   loadingText: {

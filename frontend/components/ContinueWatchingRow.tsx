@@ -1,9 +1,12 @@
+import PressableScale from '@/components/PressableScale';
 import { useAuth } from '@/contexts/AuthContext';
 import { HistoryItem } from '@/services/auth';
 import { normalizePosterUrl } from '@/utils/tmdb';
+import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useState } from 'react';
-import { FlatList, Image, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { FlatList, Image, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 export default function ContinueWatchingRow() {
   const router = useRouter();
@@ -36,7 +39,10 @@ export default function ContinueWatchingRow() {
         keyExtractor={(item) => item.content_key}
         contentContainerStyle={styles.list}
         renderItem={({ item }) => <ContinueItem item={item} largeScreen={largeScreen} onPress={openItem} />}
-        removeClippedSubviews={!largeScreen}
+        // Desligado: com Fabric, recortar subviews de uma FlatList
+        // horizontal aninhada dentro da FlatList vertical da Home causa
+        // crash nativo ("addViewAt: failed to insert view ... at index").
+        removeClippedSubviews={false}
       />
     </View>
   );
@@ -53,7 +59,7 @@ function ContinueItem({ item, largeScreen, onPress }: { item: HistoryItem; large
     ? Math.min(100, Math.round(((item.position_seconds ?? 0) / item.duration_seconds) * 100))
     : null;
   return (
-    <TouchableOpacity
+    <PressableScale
       focusable
       style={[styles.item, largeScreen && styles.itemLarge, focused && styles.itemFocused]}
       onFocus={() => setFocused(true)}
@@ -68,15 +74,23 @@ function ContinueItem({ item, largeScreen, onPress }: { item: HistoryItem; large
             <Text style={styles.posterFallbackIcon}>▶</Text>
           </View>
         )}
+        <View pointerEvents="none" style={styles.playIconWrap}>
+          <Ionicons name="play-circle" size={largeScreen ? 44 : 34} color="rgba(255,255,255,0.88)" />
+        </View>
         <View style={styles.progressTrack}>
-          <View style={[styles.progressFill, { width: `${progressPct ?? 4}%` }]} />
+          <LinearGradient
+            colors={['#e50914', '#ff4d55']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={[styles.progressFill, { width: `${progressPct ?? 4}%` }]}
+          />
         </View>
       </View>
       <Text style={[styles.itemTitle, largeScreen && styles.itemTitleLarge]} numberOfLines={2}>{item.title}</Text>
       <Text style={[styles.progress, largeScreen && styles.progressLarge]}>
         {progressPct !== null ? `${progressPct}% assistido` : 'Retomar'}
       </Text>
-    </TouchableOpacity>
+    </PressableScale>
   );
 }
 
@@ -93,15 +107,26 @@ const styles = StyleSheet.create({
   posterImage: { width: '100%', height: '100%' },
   posterFallback: { alignItems: 'center', justifyContent: 'center' },
   posterFallbackIcon: { color: '#5b5b60', fontSize: 28 },
+  playIconWrap: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   progressTrack: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    height: 4,
+    height: 6,
     backgroundColor: 'rgba(255,255,255,0.25)',
+    borderRadius: 3,
+    overflow: 'hidden',
   },
-  progressFill: { height: '100%', backgroundColor: '#e50914' },
+  progressFill: { height: '100%', borderRadius: 3 },
   itemTitle: { color: '#fff', fontSize: 13, fontWeight: '700', marginTop: 8 },
   itemTitleLarge: { fontSize: 16 },
   progress: { color: '#8e8e93', fontSize: 11, marginTop: 2 },

@@ -126,7 +126,22 @@ export default function HeroBanner() {
   const router = useRouter();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const SCREEN_WIDTH = Math.min(windowWidth, 1600);
-  const HERO_HEIGHT = Math.min(windowHeight * 0.72, Math.max(320, SCREEN_WIDTH * (windowWidth > windowHeight ? 0.58 : 1.05)));
+  const isLandscape = windowWidth > windowHeight;
+  // Em paisagem (tablet/emulador largo), cabeçalho+busca+chips+navbar já
+  // ocupam uma fatia boa de uma janela BAIXA — usar 0.72 da altura da
+  // janela só para o carrossel (pensado pra celular em retrato) deixa
+  // pouco espaço pra esse resto, empurrando título/botão/bolinhas do
+  // slide pra fora da área visível sem rolar. Em paisagem usamos uma
+  // fração bem menor da altura e uma proporção de largura mais "letterbox"
+  // (banner, não quase-quadrado). Sempre com um piso de 230 (cabe selo +
+  // título de 2 linhas + botão) pra nunca cortar o selo no topo do slide.
+  const HERO_HEIGHT = Math.max(
+    230,
+    Math.min(
+      windowHeight * (isLandscape ? 0.5 : 0.72),
+      Math.max(320, SCREEN_WIDTH * (isLandscape ? 0.36 : 1.05))
+    )
+  );
   const [items, setItems] = useState<FeaturedItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeIndex, setActiveIndex] = useState(0);
