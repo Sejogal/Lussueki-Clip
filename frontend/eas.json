@@ -1,7 +1,9 @@
 {
   "cli": {
     "version": ">= 22.0.0",
-    "appVersionSource": "remote"
+    "appVersionSource": "remote",
+    "requireCommit": true
+
   },
   "build": {
     "development": {
